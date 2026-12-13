@@ -165,11 +165,11 @@ func (s *service) runWorkspaceAgent(ctx context.Context, input agentRunInput) (h
 	registry := harness.NewToolRegistry(
 		&readWorkspaceFilesTool{
 			svc: s, projectID: input.conversation.ProjectID, messageID: input.messageID,
-			prepared: input.snapshot, budget: budget, emit: input.emit,
+			snapshot: input.snapshot, budget: budget, emit: input.emit,
 		},
 		&searchWorkspaceTool{
 			svc: s, projectID: input.conversation.ProjectID, messageID: input.messageID,
-			prepared: input.snapshot, emit: input.emit,
+			snapshot: input.snapshot, emit: input.emit,
 		},
 		&readSkillTool{messageID: input.messageID, emit: input.emit},
 		&todoWriteTool{messageID: input.messageID, emit: input.emit},
@@ -177,7 +177,7 @@ func (s *service) runWorkspaceAgent(ctx context.Context, input agentRunInput) (h
 	if input.snapshot.projectWritable && input.profile.AllowsChanges {
 		registry.Register(&proposeChangeSetTool{
 			svc: s, conversation: input.conversation, messageID: input.messageID,
-			prepared: input.snapshot, emit: input.emit,
+			snapshot: input.snapshot, emit: input.emit,
 		})
 	}
 

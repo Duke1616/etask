@@ -30,25 +30,25 @@ type proposedFileChange struct {
 }
 
 func (s *service) createWorkspaceChangeSet(ctx context.Context,
-	conversation domain.AIConversation, messageID int64, prepared workspaceSnapshot,
+	conversation domain.AIConversation, messageID int64, snapshot workspaceSnapshot,
 	arguments string) (domain.AIChangeSet, error) {
 	var proposal changeSetArguments
 	if err := json.Unmarshal([]byte(arguments), &proposal); err != nil {
 		return domain.AIChangeSet{}, fmt.Errorf("invalid AI change set: %w", err)
 	}
-	return s.createChangeSet(ctx, conversation, messageID, prepared, proposal)
+	return s.createChangeSet(ctx, conversation, messageID, snapshot, proposal)
 }
 
 func (s *service) createChangeSet(ctx context.Context, conversation domain.AIConversation,
-	messageID int64, prepared workspaceSnapshot, proposal changeSetArguments) (domain.AIChangeSet, error) {
-	if !prepared.projectWritable {
+	messageID int64, snapshot workspaceSnapshot, proposal changeSetArguments) (domain.AIChangeSet, error) {
+	if !snapshot.projectWritable {
 		return domain.AIChangeSet{}, fmt.Errorf("AI cannot propose changes for a readonly project")
 	}
 	if len(proposal.Changes) == 0 || len(proposal.Changes) > changeSetMaxFiles {
 		return domain.AIChangeSet{}, fmt.Errorf("AI change set must contain between 1 and %d files",
 			changeSetMaxFiles)
 	}
-	workspace := indexWorkspaceNodes(prepared.workspaceTree)
+	workspace := indexWorkspaceNodes(snapshot.workspaceTree)
 	items := make([]domain.AIChangeItem, 0, len(proposal.Changes))
 	totalBytes, hasErrors := 0, false
 	for _, change := range proposal.Changes {
@@ -72,7 +72,7 @@ func (s *service) createChangeSet(ctx context.Context, conversation domain.AICon
 	}
 	changeSet := domain.AIChangeSet{
 		ConversationID: conversation.ID, MessageID: messageID, ProjectID: conversation.ProjectID,
-		BaseRevision: prepared.project.SourceRevision, Summary: proposal.Summary,
+		BaseRevision: snapshot.project.SourceRevision, Summary: proposal.Summary,
 		Status: status, Items: items,
 	}
 	if err := changeSet.Prepare(); err != nil {

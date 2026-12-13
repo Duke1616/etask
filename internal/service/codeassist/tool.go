@@ -23,7 +23,7 @@ type readWorkspaceFilesTool struct {
 	svc       *service
 	projectID int64
 	messageID int64
-	prepared  workspaceSnapshot
+	snapshot  workspaceSnapshot
 	budget    *workspaceReadBudget
 	emit      EventEmitter
 }
@@ -54,7 +54,7 @@ func (t *readWorkspaceFilesTool) Execute(ctx context.Context, arguments string) 
 	}); err != nil {
 		return "", harness.ErrFatalTool{Err: err}
 	}
-	result, err := t.svc.readWorkspaceFiles(ctx, t.projectID, t.prepared, arguments, t.budget)
+	result, err := t.svc.readWorkspaceFiles(ctx, t.projectID, t.snapshot, arguments, t.budget)
 	if err == nil {
 		return string(result), nil
 	}
@@ -73,7 +73,7 @@ type searchWorkspaceTool struct {
 	svc       *service
 	projectID int64
 	messageID int64
-	prepared  workspaceSnapshot
+	snapshot  workspaceSnapshot
 	emit      EventEmitter
 }
 
@@ -116,7 +116,7 @@ func (t *searchWorkspaceTool) Execute(ctx context.Context, arguments string) (st
 	}
 
 	needle := strings.ToLower(query)
-	index := indexWorkspaceNodes(t.prepared.workspaceTree)
+	index := indexWorkspaceNodes(t.snapshot.workspaceTree)
 	type matchItem struct {
 		Path  string          `json:"path"`
 		Layer string          `json:"layer"`
@@ -130,7 +130,7 @@ func (t *searchWorkspaceTool) Execute(ctx context.Context, arguments string) (st
 		pathMatched := strings.Contains(strings.ToLower(node.RuntimePath), needle)
 		var hits []searchLineHit
 		if args.SearchBody {
-			content, err := t.svc.loadWorkspaceFile(ctx, t.projectID, t.prepared, node)
+			content, err := t.svc.loadWorkspaceFile(ctx, t.projectID, t.snapshot, node)
 			if err == nil && !containsSensitiveWorkspaceContent(content.Content) {
 				hits = findMatchingLines(content.Content, needle, 5)
 			}
@@ -192,7 +192,7 @@ type proposeChangeSetTool struct {
 	svc          *service
 	conversation domain.AIConversation
 	messageID    int64
-	prepared     workspaceSnapshot
+	snapshot     workspaceSnapshot
 	emit         EventEmitter
 }
 
@@ -250,7 +250,7 @@ func (t *proposeChangeSetTool) Execute(ctx context.Context, arguments string) (s
 	}); err != nil {
 		return "", harness.ErrFatalTool{Err: err}
 	}
-	changeSet, err := t.svc.createWorkspaceChangeSet(ctx, t.conversation, t.messageID, t.prepared, arguments)
+	changeSet, err := t.svc.createWorkspaceChangeSet(ctx, t.conversation, t.messageID, t.snapshot, arguments)
 	if err != nil {
 		return "", harness.ErrFatalTool{Err: err}
 	}

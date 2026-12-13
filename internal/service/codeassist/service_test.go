@@ -341,7 +341,7 @@ func TestCreateChangeSetSupportsFileRename(t *testing.T) {
 	}, nil)
 	repo := &codeAssistRepositoryStub{}
 	service := &service{repo: repo, codebooks: codebooks}
-	prepared := workspaceSnapshot{
+	snapshot := workspaceSnapshot{
 		projectWritable: true,
 		project:         domain.CodebookProject{ID: 3, SourceRevision: 7},
 		workspaceTree: []domain.WorkspaceNode{{
@@ -352,7 +352,7 @@ func TestCreateChangeSetSupportsFileRename(t *testing.T) {
 
 	changeSet, err := service.createChangeSet(t.Context(), domain.AIConversation{
 		ID: 1, ProjectID: 3,
-	}, 2, prepared, changeSetArguments{
+	}, 2, snapshot, changeSetArguments{
 		Summary: "rename script",
 		Changes: []proposedFileChange{{
 			Operation: "rename", SourcePath: "old.py", Path: "new.py",
@@ -373,14 +373,14 @@ func TestCreateChangeSetSupportsFileRename(t *testing.T) {
 
 func TestCreateChangeSetRejectsRenameContent(t *testing.T) {
 	service := &service{}
-	prepared := workspaceSnapshot{
+	snapshot := workspaceSnapshot{
 		projectWritable: true,
 		project:         domain.CodebookProject{ID: 3, SourceRevision: 7},
 	}
 
 	_, err := service.createChangeSet(t.Context(), domain.AIConversation{
 		ID: 1, ProjectID: 3,
-	}, 2, prepared, changeSetArguments{
+	}, 2, snapshot, changeSetArguments{
 		Summary: "rename script",
 		Changes: []proposedFileChange{{
 			Operation: "rename", SourcePath: "old.py", Path: "new.py", Content: "print(1)\n",
@@ -408,7 +408,7 @@ func TestCreateChangeSetSupportsFileDeleteAndDeduplicatesBlobs(t *testing.T) {
 		{ID: 17, StorageType: domain.CodebookContentBlob, ObjectKey: "blob/b"},
 	}, nil)
 	service := &service{codebooks: codebooks, repo: &codeAssistRepositoryStub{}}
-	prepared := workspaceSnapshot{
+	snapshot := workspaceSnapshot{
 		projectWritable: true,
 		project:         domain.CodebookProject{ID: 3, SourceRevision: 7},
 		workspaceTree: []domain.WorkspaceNode{{
@@ -418,7 +418,7 @@ func TestCreateChangeSetSupportsFileDeleteAndDeduplicatesBlobs(t *testing.T) {
 	}
 
 	changeSet, err := service.createChangeSet(t.Context(), domain.AIConversation{ID: 1, ProjectID: 3}, 2,
-		prepared, changeSetArguments{Summary: "remove script", Changes: []proposedFileChange{{
+		snapshot, changeSetArguments{Summary: "remove script", Changes: []proposedFileChange{{
 			Operation: "delete", SourcePath: "old.py", Path: "old.py",
 		}}})
 

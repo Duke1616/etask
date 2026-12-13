@@ -71,12 +71,12 @@ const baseInstructions = `你是 etask Codebook 的项目代码助手，帮助�
 - 涉及具体逻辑或修改建议时，指明对应的文件路径和关键位置，便于用户核对。
 - 使用简体中文回答。`
 
-func buildProfileInstructions(profile assistantProfile, prepared workspaceSnapshot) string {
+func buildProfileInstructions(profile assistantProfile, snapshot workspaceSnapshot) string {
 	var sections []string
 	if profile.Instructions != "" {
 		sections = append(sections, "本轮协作要求：\n"+profile.Instructions)
 	}
-	if !prepared.projectWritable {
+	if !snapshot.projectWritable {
 		sections = append(sections, "当前项目只读：可以读取和分析，但不能生成候选变更。")
 	} else if !profile.AllowsChanges {
 		sections = append(sections, "本轮 Profile 禁止生成候选变更，只能读取、分析和回答。")
@@ -103,13 +103,13 @@ func (s *service) loadWorkspaceSnapshot(ctx context.Context, conversation domain
 	if err != nil {
 		return workspaceSnapshot{}, err
 	}
-	prepared := workspaceSnapshot{
+	snapshot := workspaceSnapshot{
 		project:         project,
 		workspaceTree:   tree,
 		projectWritable: project.Status != domain.CodebookProjectStatusArchived,
 	}
 	if request.NodeID == 0 {
-		return prepared, nil
+		return snapshot, nil
 	}
 	if len(request.EditorCode) > maxEditorCodeLength {
 		return workspaceSnapshot{}, fmt.Errorf("%w: editor context is too large", errs.ErrInvalidParameter)
@@ -135,10 +135,10 @@ func (s *service) loadWorkspaceSnapshot(ctx context.Context, conversation domain
 	if editorCode == "" {
 		editorCode = node.Code
 	}
-	prepared.node = node
-	prepared.base = base
-	prepared.editorCode = editorCode
-	return prepared, nil
+	snapshot.node = node
+	snapshot.base = base
+	snapshot.editorCode = editorCode
+	return snapshot, nil
 }
 
 // newContextAssembler 构建 CodeAssist 的分阶段上下文组装管线：
@@ -147,7 +147,7 @@ func (s *service) loadWorkspaceSnapshot(ctx context.Context, conversation domain
 // 3. profileStage：本轮协作 Profile 与只读状态约束
 // 4. workspaceStage：以紧凑 Markdown 呈现当前编辑器文件与工作区路径清单
 // 5. historyStage：数据库中的多轮对话历史与本轮动态会话消息
-func newContextAssembler(profile assistantProfile, prepared workspaceSnapshot,
+func newContextAssembler(profile assistantProfile, snapshot workspaceSnapshot,
 	history []domain.AIMessage, session *harness.SessionState) *harness.ContextAssembler {
 	return harness.NewContextAssembler(
 		harness.StageFunc(func(_ context.Context, msgs []ai.Message) []ai.Message {
@@ -158,7 +158,7 @@ func newContextAssembler(profile assistantProfile, prepared workspaceSnapshot,
 		}),
 		newSkillStage(),
 		harness.StageFunc(func(_ context.Context, msgs []ai.Message) []ai.Message {
-			if profileText := buildProfileInstructions(profile, prepared); profileText != "" {
+			if profileText := buildProfileInstructions(profile, snapshot); profileText != "" {
 				msgs = append(msgs, ai.Message{
 					Role:    ai.RoleSystem,
 					Content: profileText,
@@ -167,7 +167,7 @@ func newContextAssembler(profile assistantProfile, prepared workspaceSnapshot,
 			return msgs
 		}),
 		harness.StageFunc(func(_ context.Context, msgs []ai.Message) []ai.Message {
-			if ctxMsg := buildWorkspaceContextMessage(prepared); ctxMsg != "" {
+			if ctxMsg := buildWorkspaceContextMessage(snapshot); ctxMsg != "" {
 				msgs = append(msgs, ai.Message{
 					Role:    ai.RoleUser,
 					Content: ctxMsg,
@@ -197,15 +197,15 @@ func newContextAssembler(profile assistantProfile, prepared workspaceSnapshot,
 	)
 }
 
-func buildWorkspaceContextMessage(prepared workspaceSnapshot) string {
+func buildWorkspaceContextMessage(snapshot workspaceSnapshot) string {
 	var sb strings.Builder
-	if prepared.node.ID > 0 {
+	if snapshot.node.ID > 0 {
 		fmt.Fprintf(&sb, "## 当前编辑器打开的文件\n- 文件名: %s (node_id=%d, base_version_id=%d)\n````\n%s\n````\n",
-			prepared.node.Name, prepared.node.ID, prepared.base.ID, prepared.editorCode)
+			snapshot.node.Name, snapshot.node.ID, snapshot.base.ID, snapshot.editorCode)
 	}
-	if len(prepared.workspaceTree) > 0 {
+	if len(snapshot.workspaceTree) > 0 {
 		var paths []string
-		appendWorkspacePaths(&paths, prepared.workspaceTree, 500)
+		appendWorkspacePaths(&paths, snapshot.workspaceTree, 500)
 		if len(paths) > 0 {
 			if sb.Len() > 0 {
 				sb.WriteByte('\n')

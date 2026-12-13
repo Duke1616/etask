@@ -68,7 +68,7 @@ type workspaceFileContent struct {
 }
 
 func (s *service) readWorkspaceFiles(ctx context.Context, projectID int64,
-	prepared workspaceSnapshot, arguments string, budget *workspaceReadBudget) (json.RawMessage, error) {
+	snapshot workspaceSnapshot, arguments string, budget *workspaceReadBudget) (json.RawMessage, error) {
 	var request readWorkspaceFilesArguments
 	if err := json.Unmarshal([]byte(arguments), &request); err != nil {
 		return nil, workspaceToolErrorf("invalid workspace read request")
@@ -76,7 +76,7 @@ func (s *service) readWorkspaceFiles(ctx context.Context, projectID int64,
 	if len(request.Paths) == 0 || len(request.Paths) > 12 {
 		return nil, workspaceToolErrorf("workspace read must contain between 1 and 12 paths")
 	}
-	index := indexWorkspaceNodes(prepared.workspaceTree)
+	index := indexWorkspaceNodes(snapshot.workspaceTree)
 	result := make([]workspaceFileContent, 0, len(request.Paths))
 	seenRequest := make(map[string]struct{}, len(request.Paths))
 	for _, rawPath := range request.Paths {
@@ -96,7 +96,7 @@ func (s *service) readWorkspaceFiles(ctx context.Context, projectID int64,
 		if !exists || node.Kind != domain.CodebookKindFile {
 			return nil, workspaceToolErrorf("workspace file does not exist: %s", filePath)
 		}
-		content, err := s.loadWorkspaceFile(ctx, projectID, prepared, node)
+		content, err := s.loadWorkspaceFile(ctx, projectID, snapshot, node)
 		if err != nil {
 			return nil, err
 		}
@@ -143,7 +143,7 @@ func containsSensitiveWorkspaceContent(content string) bool {
 }
 
 func (s *service) loadWorkspaceFile(ctx context.Context, projectID int64,
-	prepared workspaceSnapshot, node domain.WorkspaceNode) (workspaceFileContent, error) {
+	snapshot workspaceSnapshot, node domain.WorkspaceNode) (workspaceFileContent, error) {
 	result := workspaceFileContent{
 		Path: node.RuntimePath, Layer: string(node.Layer), Readonly: node.Readonly,
 	}
@@ -162,8 +162,8 @@ func (s *service) loadWorkspaceFile(ctx context.Context, projectID int64,
 			return workspaceFileContent{}, err
 		}
 		code := file.Code
-		if prepared.node.ID == file.ID && prepared.editorCode != "" {
-			code = prepared.editorCode
+		if snapshot.node.ID == file.ID && snapshot.editorCode != "" {
+			code = snapshot.editorCode
 		}
 		result.NodeID = file.ID
 		result.BaseVersionID = version.ID
