@@ -155,6 +155,8 @@ func (s *service) runWorkspaceAgent(ctx context.Context, conversation domain.AIC
 			svc: s, projectID: conversation.ProjectID, messageID: messageID,
 			prepared: prepared, emit: emit,
 		},
+		&readSkillTool{messageID: messageID, emit: emit},
+		&todoWriteTool{messageID: messageID, emit: emit},
 	)
 	if prepared.projectWritable && profile.AllowsChanges {
 		registry.Register(&proposeChangeSetTool{
@@ -176,6 +178,7 @@ func (s *service) runWorkspaceAgent(ctx context.Context, conversation domain.AIC
 	loop := harness.NewAgentLoop(s.provider, assembler, registry, hooks, harness.LoopConfig{
 		MaxSteps:          workspaceAgentMaxTurns,
 		ContextTokenLimit: workspaceContextTokenLimit,
+		EnableAutoCompact: true,
 		UserKey: fmt.Sprintf("%d:%d", ctxutil.GetTenantID(ctx).Int64(),
 			ctxutil.GetUserID(ctx).Int64()),
 	})

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	internalai "github.com/Duke1616/etask/internal/ai"
+	"github.com/Duke1616/etask/pkg/retry"
+	"github.com/samber/lo"
 )
 
 var _ internalai.Provider = (*Provider)(nil)
@@ -79,25 +81,10 @@ func (p *Provider) Stream(ctx context.Context, request internalai.Request) (inte
 	}
 
 	url := p.completionsURL()
-	httpReq, err := http.NewRequestWithContext(streamCtx, http.MethodPost, url, bytes.NewReader(payload))
+	resp, err := p.doWithRetry(streamCtx, url, payload)
 	if err != nil {
 		release()
-		return nil, fmt.Errorf("build AI request: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "text/event-stream")
-	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
-
-	resp, err := p.httpClient.Do(httpReq)
-	if err != nil {
-		release()
-		return nil, fmt.Errorf("call AI endpoint: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-		release()
-		return nil, fmt.Errorf("AI endpoint returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, err
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
@@ -109,6 +96,64 @@ func (p *Provider) Stream(ctx context.Context, request internalai.Request) (inte
 		release:   release,
 		toolCalls: make(map[int]*toolCallBuffer),
 	}, nil
+}
+
+func (p *Provider) doWithRetry(ctx context.Context, url string, payload []byte) (*http.Response, error) {
+	strat, _ := retry.NewRetry(retry.Config{
+		Type: "exponential",
+		ExponentialBackoff: &retry.ExponentialBackoffConfig{
+			InitialInterval: 200 * time.Millisecond,
+			MaxInterval:     1 * time.Second,
+			MaxRetries:      2,
+		},
+	})
+
+	for {
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+		if err != nil {
+			return nil, fmt.Errorf("build AI request: %w", err)
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("Accept", "text/event-stream")
+		httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
+
+		resp, err := p.httpClient.Do(httpReq)
+		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return resp, nil
+		}
+
+		retryable := err != nil && ctx.Err() == nil
+		var callErr error
+		if err != nil {
+			callErr = fmt.Errorf("call AI endpoint: %w", err)
+		} else {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			_ = resp.Body.Close()
+			callErr = fmt.Errorf("AI endpoint returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+			retryable = isRetryableStatus(resp.StatusCode)
+		}
+		if !retryable {
+			return nil, callErr
+		}
+		wait, ok := strat.Next()
+		if !ok {
+			return nil, callErr
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func isRetryableStatus(code int) bool {
+	return code == http.StatusTooManyRequests ||
+		code == http.StatusBadGateway ||
+		code == http.StatusServiceUnavailable ||
+		code == http.StatusGatewayTimeout
 }
 
 func (p *Provider) completionsURL() string {
@@ -167,8 +212,7 @@ type chatFunctionCall struct {
 }
 
 func (p *Provider) buildPayload(req internalai.Request) ([]byte, error) {
-	messages := make([]chatMessage, 0, len(req.Messages))
-	for _, msg := range req.Messages {
+	messages := lo.Map(req.Messages, func(msg internalai.Message, _ int) chatMessage {
 		cm := chatMessage{
 			Role:             string(msg.Role),
 			ReasoningContent: msg.ReasoningContent,
@@ -178,30 +222,22 @@ func (p *Provider) buildPayload(req internalai.Request) ([]byte, error) {
 		if msg.Content != "" || len(msg.ToolCalls) == 0 {
 			cm.Content = msg.Content
 		}
-		for _, tc := range msg.ToolCalls {
-			cm.ToolCalls = append(cm.ToolCalls, chatToolCall{
-				ID:   tc.ID,
-				Type: "function",
-				Function: chatFunctionCall{
-					Name:      tc.Name,
-					Arguments: tc.Arguments,
-				},
-			})
-		}
-		messages = append(messages, cm)
-	}
-
-	tools := make([]chatTool, 0, len(req.Tools))
-	for _, t := range req.Tools {
-		tools = append(tools, chatTool{
-			Type: "function",
-			Function: chatFunction{
-				Name:        t.Name,
-				Description: t.Description,
-				Parameters:  t.Parameters,
-			},
+		cm.ToolCalls = lo.Map(msg.ToolCalls, func(tc internalai.ToolCall, _ int) chatToolCall {
+			return chatToolCall{
+				ID:       tc.ID,
+				Type:     "function",
+				Function: chatFunctionCall{Name: tc.Name, Arguments: tc.Arguments},
+			}
 		})
-	}
+		return cm
+	})
+
+	tools := lo.Map(req.Tools, func(t internalai.Tool, _ int) chatTool {
+		return chatTool{
+			Type:     "function",
+			Function: chatFunction{Name: t.Name, Description: t.Description, Parameters: t.Parameters},
+		}
+	})
 
 	body := chatCompletionRequest{
 		Model:           p.config.Model,

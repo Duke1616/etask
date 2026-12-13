@@ -129,3 +129,35 @@ func TestProviderStream_NonSSEResponseError(t *testing.T) {
 	require.Error(t, stream.Err())
 	require.Contains(t, stream.Err().Error(), "upstream gateway timeout")
 }
+
+func TestProviderStream_RetriesTransient503(t *testing.T) {
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"overloaded"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	provider, err := NewProvider(Config{
+		Endpoint: srv.URL,
+		Model:    "gpt-test",
+	}, "test-key")
+	require.NoError(t, err)
+
+	stream, err := provider.Stream(context.Background(), internalai.Request{
+		Messages: []internalai.Message{{Role: internalai.RoleUser, Content: "hi"}},
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	require.True(t, stream.Next())
+	require.Equal(t, "ok", stream.Current().Text)
+	require.Equal(t, 2, attempts)
+}

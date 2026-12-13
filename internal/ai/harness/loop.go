@@ -17,6 +17,7 @@ type LoopConfig struct {
 	MaxSteps           int
 	ContextTokenLimit  int
 	MaxToolResultChars int
+	EnableAutoCompact  bool
 	UserKey            string
 }
 
@@ -98,11 +99,8 @@ func (l *AgentLoop) Run(ctx context.Context, session *SessionState, cb Callbacks
 			return LoopResult{Usage: totalUsage}, err
 		}
 
-		// 1) 组装上下文并做窗口压缩投影。
-		messages := l.assembler.Assemble(ctx)
-		if l.config.ContextTokenLimit > 0 {
-			messages = CompactWindow(messages, l.config.ContextTokenLimit)
-		}
+		// 1) 组装上下文并按“便宜 → 昂贵、链式短路”投影到模型窗口。
+		messages := l.prepareMessages(ctx)
 
 		// 2) 流式请求模型，实时透传文本与推理增量。
 		assistantMsg, stepUsage, err := l.streamOneStep(ctx, messages, toolDefs, cb)
@@ -171,6 +169,18 @@ func (l *AgentLoop) Run(ctx context.Context, session *SessionState, cb Callbacks
 	}
 
 	return LoopResult{Usage: totalUsage}, fmt.Errorf("agent exceeded max steps (%d)", l.config.MaxSteps)
+}
+
+func (l *AgentLoop) prepareMessages(ctx context.Context) []ai.Message {
+	messages := l.assembler.Assemble(ctx)
+	if l.config.ContextTokenLimit <= 0 {
+		return messages
+	}
+	return Compact(ctx, messages, CompactOptions{
+		TokenLimit:        l.config.ContextTokenLimit,
+		EnableAutoCompact: l.config.EnableAutoCompact,
+		Provider:          l.provider,
+	})
 }
 
 func (l *AgentLoop) streamOneStep(ctx context.Context, messages []ai.Message, tools []ai.Tool,

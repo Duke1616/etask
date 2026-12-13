@@ -239,7 +239,7 @@ func TestServiceChatReadsCurrentFileAndCreatesChangeSet(t *testing.T) {
 	require.Equal(t, "task.py", repo.changeSet.Items[0].Path)
 	require.Equal(t, domain.AIChangeOperationUpdate, repo.changeSet.Items[0].Operation)
 	require.Len(t, provider.requests, 2)
-	require.Len(t, provider.requests[0].Tools, 3)
+	require.Len(t, provider.requests[0].Tools, 5)
 	require.Equal(t, "fake", repo.messages[1].Provider)
 	require.Equal(t, repo.claimToken, repo.releaseToken)
 	require.Equal(t, []StreamEventType{
@@ -307,8 +307,8 @@ func TestServiceChatRunsBoundedWorkspaceAgentAndCreatesChangeSet(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, provider.requests, 2)
-	require.Len(t, provider.requests[0].Tools, 3)
-	require.Contains(t, provider.requests[0].Messages[1].Content, "保持现有项目结构和业务行为")
+	require.Len(t, provider.requests[0].Tools, 5)
+	require.Contains(t, provider.requests[0].Messages[2].Content, "保持现有项目结构和业务行为")
 	lastReq := provider.requests[1]
 	require.Contains(t, lastReq.Messages[len(lastReq.Messages)-1].Content, `"content":"---\n- hosts: all`)
 	require.Equal(t, int64(41), repo.changeSet.ID)
@@ -576,10 +576,12 @@ func TestServiceChatReviewProfileOnlyExposesReadTool(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, provider.requests, 1)
-	require.Len(t, provider.requests[0].Tools, 2)
+	require.Len(t, provider.requests[0].Tools, 4)
 	require.Equal(t, readWorkspaceFilesToolName, provider.requests[0].Tools[0].Name)
 	require.Equal(t, searchWorkspaceToolName, provider.requests[0].Tools[1].Name)
-	require.Contains(t, provider.requests[0].Messages[1].Content, "禁止生成候选变更")
+	require.Equal(t, readSkillToolName, provider.requests[0].Tools[2].Name)
+	require.Equal(t, todoWriteToolName, provider.requests[0].Tools[3].Name)
+	require.Contains(t, provider.requests[0].Messages[2].Content, "禁止生成候选变更")
 	require.Zero(t, repo.changeSet.ID)
 	require.Equal(t, reviewProfileID, repo.messages[0].ProfileID)
 }
@@ -605,8 +607,8 @@ func TestServiceChatReadonlyProjectDoesNotExposeChangeTool(t *testing.T) {
 	}, func(StreamEvent) error { return nil })
 
 	require.NoError(t, err)
-	require.Len(t, provider.requests[0].Tools, 2)
-	require.Contains(t, provider.requests[0].Messages[1].Content, "当前项目只读")
+	require.Len(t, provider.requests[0].Tools, 4)
+	require.Contains(t, provider.requests[0].Messages[2].Content, "当前项目只读")
 }
 
 func TestServiceChatRejectsEmptyCompletedResponse(t *testing.T) {

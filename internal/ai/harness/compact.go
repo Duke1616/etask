@@ -1,17 +1,59 @@
 package harness
 
 import (
+	"context"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/Duke1616/etask/internal/ai"
+	"github.com/samber/lo"
 )
 
 const (
 	defaultMaxToolResultChars = 32 * 1024
 	defaultKeepRecentResults  = 4
+	defaultKeepRecentTurns    = 2
 	defaultMicroStub          = "[较早的只读工具输出已折叠，如有需要可重新调用对应工具获取]"
 )
+
+// CompactOptions 配置上下文窗口的渐进式压缩策略。
+type CompactOptions struct {
+	TokenLimit        int
+	KeepRecentTurns   int
+	EnableAutoCompact bool
+	Provider          ai.Provider
+}
+
+// Compact 按“便宜 → 昂贵、链式短路”投影历史消息，确保不超过 TokenLimit（不修改原切片）：
+// 1) Snip：成对清理空工具调用；
+// 2) MicroCompact：折叠较早的大体积工具输出；
+// 3) AutoCompact：若启用且仍超限，调用模型对较早轮次做摘要；
+// 4) 兜底裁剪：按完整用户轮次从最早处丢弃，保证 tool_calls 与 tool 响应成对。
+func Compact(ctx context.Context, messages []ai.Message, opts CompactOptions) []ai.Message {
+	window := Snip(messages)
+	if opts.TokenLimit <= 0 || EstimateTokens(window) <= opts.TokenLimit {
+		return window
+	}
+
+	window = MicroCompact(window, defaultKeepRecentResults)
+	if EstimateTokens(window) <= opts.TokenLimit {
+		return window
+	}
+
+	if opts.EnableAutoCompact && opts.Provider != nil {
+		keepTurns := opts.KeepRecentTurns
+		if keepTurns <= 0 {
+			keepTurns = defaultKeepRecentTurns
+		}
+		window = autoCompact(ctx, opts.Provider, window, keepTurns)
+		if EstimateTokens(window) <= opts.TokenLimit {
+			return window
+		}
+	}
+
+	return dropOldestTurns(window, opts.TokenLimit)
+}
 
 // EstimateTokens 粗略估算一组消息的 Token 数量（中英文混合保守按 ~3 字符/Token）。
 func EstimateTokens(messages []ai.Message) int {
@@ -22,12 +64,12 @@ func EstimateTokens(messages []ai.Message) int {
 		for _, tc := range m.ToolCalls {
 			totalChars += utf8.RuneCountInString(tc.Name) + utf8.RuneCountInString(tc.Arguments)
 		}
-		totalChars += 16 // 角色与结构开销
+		totalChars += 16
 	}
 	return (totalChars + 2) / 3
 }
 
-// TruncateToolResult 第①层：对单条超长工具结果做头尾截断保护，避免单次大文件撑爆窗口。
+// TruncateToolResult 对单条超长工具结果做头尾截断保护，避免单次大文件撑爆窗口。
 func TruncateToolResult(content string, maxChars int) string {
 	if maxChars <= 0 {
 		maxChars = defaultMaxToolResultChars
@@ -40,11 +82,11 @@ func TruncateToolResult(content string, maxChars int) string {
 	tailLen := maxChars - headLen
 	omitted := len(runes) - headLen - tailLen
 	return string(runes[:headLen]) +
-		"\n\n... [已截断中间 " + itoa(omitted) + " 个字符] ...\n\n" +
+		"\n\n... [已截断中间 " + strconv.Itoa(omitted) + " 个字符] ...\n\n" +
 		string(runes[len(runes)-tailLen:])
 }
 
-// Snip 第②层：清理空结果或被拒绝的工具调用对（成对保留或清理，保证消息协议合法）。
+// Snip 成对清理空工具结果及其对应的 tool_call，保证消息协议合法。
 func Snip(messages []ai.Message) []ai.Message {
 	if len(messages) == 0 {
 		return nil
@@ -58,31 +100,18 @@ func Snip(messages []ai.Message) []ai.Message {
 	if len(dropIDs) == 0 {
 		return append([]ai.Message(nil), messages...)
 	}
+
 	out := make([]ai.Message, 0, len(messages))
 	for _, m := range messages {
 		switch m.Role {
 		case ai.RoleAssistant:
-			if len(m.ToolCalls) == 0 {
-				out = append(out, m)
-				continue
+			if filtered, keep := filterAssistantToolCalls(m, dropIDs); keep {
+				out = append(out, filtered)
 			}
-			kept := make([]ai.ToolCall, 0, len(m.ToolCalls))
-			for _, tc := range m.ToolCalls {
-				if _, drop := dropIDs[tc.ID]; !drop {
-					kept = append(kept, tc)
-				}
-			}
-			if len(kept) == 0 && strings.TrimSpace(m.Content) == "" {
-				continue
-			}
-			clone := m
-			clone.ToolCalls = kept
-			out = append(out, clone)
 		case ai.RoleTool:
-			if _, drop := dropIDs[m.ToolCallID]; drop {
-				continue
+			if _, drop := dropIDs[m.ToolCallID]; !drop {
+				out = append(out, m)
 			}
-			out = append(out, m)
 		default:
 			out = append(out, m)
 		}
@@ -90,12 +119,28 @@ func Snip(messages []ai.Message) []ai.Message {
 	return out
 }
 
-// MicroCompact 第③层：保留最近 keepRecent 个工具输出原文，将更早的大工具结果替换为轻量占位符。
+func filterAssistantToolCalls(m ai.Message, dropIDs map[string]struct{}) (ai.Message, bool) {
+	if len(m.ToolCalls) == 0 {
+		return m, true
+	}
+	kept := lo.Filter(m.ToolCalls, func(tc ai.ToolCall, _ int) bool {
+		_, drop := dropIDs[tc.ID]
+		return !drop
+	})
+	if len(kept) == 0 && strings.TrimSpace(m.Content) == "" {
+		return ai.Message{}, false
+	}
+	clone := m
+	clone.ToolCalls = kept
+	return clone, true
+}
+
+// MicroCompact 保留最近 keepRecent 个工具输出原文，将更早的大工具结果替换为占位符。
 func MicroCompact(messages []ai.Message, keepRecent int) []ai.Message {
 	if keepRecent <= 0 {
 		keepRecent = defaultKeepRecentResults
 	}
-	toolIndices := make([]int, 0)
+	var toolIndices []int
 	for i, m := range messages {
 		if m.Role == ai.RoleTool {
 			toolIndices = append(toolIndices, i)
@@ -114,26 +159,116 @@ func MicroCompact(messages []ai.Message, keepRecent int) []ai.Message {
 	return out
 }
 
-// CompactWindow 按“便宜 → 昂贵、链式短路”对历史消息做窗口投影，确保不超过 tokenLimit。
-// 该函数仅返回投影后的窗口，不修改调用方持有的原始历史。
-func CompactWindow(messages []ai.Message, tokenLimit int) []ai.Message {
-	window := Snip(messages)
-	if tokenLimit <= 0 || EstimateTokens(window) <= tokenLimit {
-		return window
-	}
-	window = MicroCompact(window, defaultKeepRecentResults)
-	if EstimateTokens(window) <= tokenLimit {
-		return window
-	}
-	// 兜底：按“完整用户轮次”从最早处丢弃，保证 tool_calls 与 tool 响应始终成对。
+func dropOldestTurns(window []ai.Message, tokenLimit int) []ai.Message {
 	for EstimateTokens(window) > tokenLimit {
-		nextTurn := findSecondUserIndex(window)
+		nextTurn := findUserBoundaryFromEnd(window, 1)
 		if nextTurn <= 0 {
+			// 若只有一轮对话但前面有可丢弃的非 System 消息，不再强拆 tool 配对。
 			break
 		}
-		window = window[nextTurn:]
+		// 仅保留系统消息 + 较新轮次
+		var systemPrefix []ai.Message
+		firstUser := findFirstUserIndex(window)
+		for i := 0; i < firstUser; i++ {
+			if window[i].Role == ai.RoleSystem {
+				systemPrefix = append(systemPrefix, window[i])
+			}
+		}
+		secondUser := findSecondUserIndex(window)
+		if secondUser <= 0 {
+			break
+		}
+		window = append(systemPrefix, window[secondUser:]...)
 	}
 	return window
+}
+
+func autoCompact(ctx context.Context, provider ai.Provider, messages []ai.Message, keepTurns int) []ai.Message {
+	cutIdx := findUserBoundaryFromEnd(messages, keepTurns)
+	if cutIdx <= 0 {
+		return messages
+	}
+
+	var systemMsgs, toSummarize []ai.Message
+	for i := 0; i < cutIdx; i++ {
+		if messages[i].Role == ai.RoleSystem {
+			systemMsgs = append(systemMsgs, messages[i])
+		} else {
+			toSummarize = append(toSummarize, messages[i])
+		}
+	}
+	if len(toSummarize) == 0 {
+		return messages
+	}
+
+	summary, err := summarizeMessages(ctx, provider, toSummarize)
+	if err != nil || strings.TrimSpace(summary) == "" {
+		return messages
+	}
+
+	out := make([]ai.Message, 0, len(systemMsgs)+1+len(messages)-cutIdx)
+	out = append(out, systemMsgs...)
+	out = append(out, ai.Message{
+		Role:    ai.RoleUser,
+		Content: "[此前对话历史摘要]\n" + strings.TrimSpace(summary),
+	})
+	return append(out, messages[cutIdx:]...)
+}
+
+func summarizeMessages(ctx context.Context, provider ai.Provider, msgs []ai.Message) (string, error) {
+	stream, err := provider.Stream(ctx, ai.Request{
+		Messages: []ai.Message{
+			{
+				Role:    ai.RoleSystem,
+				Content: "请将以下历史对话压缩为简洁的技术摘要，保留：1) 用户核心需求与约束；2) 已读取或修改的关键文件路径与结论；3) 未完成的待办事项。只输出摘要文本。",
+			},
+			{
+				Role:    ai.RoleUser,
+				Content: renderTranscript(msgs),
+			},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	defer stream.Close()
+
+	var sb strings.Builder
+	for stream.Next() {
+		if ev := stream.Current(); ev.Type == ai.EventTypeTextDelta {
+			sb.WriteString(ev.Text)
+		}
+	}
+	return sb.String(), stream.Err()
+}
+
+func renderTranscript(msgs []ai.Message) string {
+	var sb strings.Builder
+	for _, m := range msgs {
+		switch m.Role {
+		case ai.RoleUser:
+			sb.WriteString("用户: " + m.Content + "\n")
+		case ai.RoleAssistant:
+			if strings.TrimSpace(m.Content) != "" {
+				sb.WriteString("助手: " + m.Content + "\n")
+			}
+			for _, tc := range m.ToolCalls {
+				sb.WriteString("助手调用工具: " + tc.Name + "(" + tc.Arguments + ")\n")
+			}
+		case ai.RoleTool:
+			sb.WriteString("工具结果(" + m.ToolName + "): " + TruncateToolResult(m.Content, 1024) + "\n")
+		}
+	}
+	return sb.String()
+}
+
+func findFirstUserIndex(messages []ai.Message) int {
+	for i, m := range messages {
+		if m.Role == ai.RoleUser {
+			return i
+		}
+	}
+	return len(messages)
 }
 
 func findSecondUserIndex(messages []ai.Message) int {
@@ -150,16 +285,15 @@ func findSecondUserIndex(messages []ai.Message) int {
 	return -1
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
+func findUserBoundaryFromEnd(messages []ai.Message, keepTurns int) int {
+	var userIndices []int
+	for i, m := range messages {
+		if m.Role == ai.RoleUser {
+			userIndices = append(userIndices, i)
+		}
 	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
+	if len(userIndices) <= keepTurns {
+		return -1
 	}
-	return string(buf[i:])
+	return userIndices[len(userIndices)-keepTurns]
 }

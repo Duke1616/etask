@@ -161,7 +161,7 @@ func TestHookChain_DeniesAndFeedsBackToModel(t *testing.T) {
 	require.Contains(t, results[0].Output, "Plan Mode 下禁止写入")
 }
 
-func TestCompactWindow_PreservesToolPairing(t *testing.T) {
+func TestCompact_PreservesToolPairing(t *testing.T) {
 	msgs := []ai.Message{
 		{Role: ai.RoleUser, Content: "u1"},
 		{Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{ID: "1", Name: "read"}}},
@@ -169,9 +169,63 @@ func TestCompactWindow_PreservesToolPairing(t *testing.T) {
 		{Role: ai.RoleUser, Content: "u2"},
 		{Role: ai.RoleAssistant, Content: "ok"},
 	}
-	compacted := CompactWindow(msgs, 20)
+	compacted := Compact(context.Background(), msgs, CompactOptions{TokenLimit: 20})
 	require.Len(t, compacted, 2)
 	require.Equal(t, "u2", compacted[0].Content)
+}
+
+func TestCompact_ShortCircuitsBeforeAutoCompact(t *testing.T) {
+	provider := &scriptedProvider{} // 若误触发 AutoCompact 会因 turns 为空而 panic
+	msgs := []ai.Message{
+		{Role: ai.RoleSystem, Content: "sys"},
+		{Role: ai.RoleUser, Content: "u1"},
+		{Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{ID: "1", Name: "read"}}},
+		{Role: ai.RoleTool, ToolCallID: "1", Content: strings.Repeat("x", 2000)},
+		{Role: ai.RoleUser, Content: "u2"},
+		{Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{ID: "2", Name: "read"}}},
+		{Role: ai.RoleTool, ToolCallID: "2", Content: "ok"},
+		{Role: ai.RoleUser, Content: "u3"},
+		{Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{ID: "3", Name: "read"}}},
+		{Role: ai.RoleTool, ToolCallID: "3", Content: "ok"},
+		{Role: ai.RoleUser, Content: "u4"},
+		{Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{ID: "4", Name: "read"}}},
+		{Role: ai.RoleTool, ToolCallID: "4", Content: "ok"},
+		{Role: ai.RoleUser, Content: "u5"},
+		{Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{ID: "5", Name: "read"}}},
+		{Role: ai.RoleTool, ToolCallID: "5", Content: "ok"},
+	}
+	compacted := Compact(context.Background(), msgs, CompactOptions{
+		TokenLimit:        400,
+		EnableAutoCompact: true,
+		Provider:          provider,
+	})
+	require.Empty(t, provider.seenReq, "MicroCompact 足够腾出空间时不应调用模型做 AutoCompact")
+	require.Equal(t, defaultMicroStub, compacted[3].Content)
+}
+
+func TestAutoCompact_SummarizesOlderTurnsAndKeepsRecent(t *testing.T) {
+	provider := &scriptedProvider{
+		turns: [][]ai.Event{
+			{
+				{Type: ai.EventTypeTextDelta, Text: "已完成旧脚本调研，核心文件为 a.py。"},
+				{Type: ai.EventTypeCompleted},
+			},
+		},
+	}
+	msgs := []ai.Message{
+		{Role: ai.RoleSystem, Content: "sys"},
+		{Role: ai.RoleUser, Content: "请读取 a.py"},
+		{Role: ai.RoleAssistant, Content: "好的"},
+		{Role: ai.RoleUser, Content: "第二轮问题"},
+		{Role: ai.RoleAssistant, Content: "第二轮答复"},
+	}
+	compacted := autoCompact(context.Background(), provider, msgs, 1)
+	require.Len(t, compacted, 4)
+	require.Equal(t, ai.RoleSystem, compacted[0].Role)
+	require.Contains(t, compacted[1].Content, "[此前对话历史摘要]")
+	require.Contains(t, compacted[1].Content, "已完成旧脚本调研")
+	require.Equal(t, "第二轮问题", compacted[2].Content)
+	require.Equal(t, "第二轮答复", compacted[3].Content)
 }
 
 type preHookFunc func(ctx context.Context, call ai.ToolCall, tool Tool) Decision
