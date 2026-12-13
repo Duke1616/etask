@@ -48,7 +48,7 @@ func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit E
 		_ = s.repo.ReleaseConversation(settleCtx, conversation.ID, runToken)
 	}()
 
-	chatContext, err := s.prepareContext(ctx, conversation, request.Context)
+	snapshot, err := s.loadWorkspaceSnapshot(ctx, conversation, request.Context)
 	if err != nil {
 		return err
 	}
@@ -117,8 +117,16 @@ func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit E
 		})
 	}
 
-	result, err := s.runWorkspaceAgent(ctx, conversation, assistantMessage.ID, profile,
-		history, request.Content, chatContext, onTextDelta, safeEmit)
+	result, err := s.runWorkspaceAgent(ctx, agentRunInput{
+		conversation: conversation,
+		messageID:    assistantMessage.ID,
+		profile:      profile,
+		history:      history,
+		userContent:  request.Content,
+		snapshot:     snapshot,
+		onTextDelta:  onTextDelta,
+		emit:         safeEmit,
+	})
 	if err != nil {
 		return fail(err)
 	}
@@ -138,42 +146,50 @@ func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit E
 	})
 }
 
-func (s *service) runWorkspaceAgent(ctx context.Context, conversation domain.AIConversation,
-	messageID int64, profile assistantProfile,
-	history []domain.AIMessage, userContent string, prepared preparedContext,
-	onTextDelta func(string) error, emit EventEmitter) (harness.LoopResult, error) {
+type agentRunInput struct {
+	conversation domain.AIConversation
+	messageID    int64
+	profile      assistantProfile
+	history      []domain.AIMessage
+	userContent  string
+	snapshot     workspaceSnapshot
+	onTextDelta  func(string) error
+	emit         EventEmitter
+}
+
+func (s *service) runWorkspaceAgent(ctx context.Context, input agentRunInput) (harness.LoopResult, error) {
 	agentCtx, cancel := context.WithTimeout(ctx, workspaceAgentMaxDuration)
 	defer cancel()
 
 	budget := &workspaceReadBudget{files: make(map[string]int)}
 	registry := harness.NewToolRegistry(
 		&readWorkspaceFilesTool{
-			svc: s, projectID: conversation.ProjectID, messageID: messageID,
-			prepared: prepared, budget: budget, emit: emit,
+			svc: s, projectID: input.conversation.ProjectID, messageID: input.messageID,
+			prepared: input.snapshot, budget: budget, emit: input.emit,
 		},
 		&searchWorkspaceTool{
-			svc: s, projectID: conversation.ProjectID, messageID: messageID,
-			prepared: prepared, emit: emit,
+			svc: s, projectID: input.conversation.ProjectID, messageID: input.messageID,
+			prepared: input.snapshot, emit: input.emit,
 		},
-		&readSkillTool{messageID: messageID, emit: emit},
-		&todoWriteTool{messageID: messageID, emit: emit},
+		&readSkillTool{messageID: input.messageID, emit: input.emit},
+		&todoWriteTool{messageID: input.messageID, emit: input.emit},
 	)
-	if prepared.projectWritable && profile.AllowsChanges {
+	if input.snapshot.projectWritable && input.profile.AllowsChanges {
 		registry.Register(&proposeChangeSetTool{
-			svc: s, conversation: conversation, messageID: messageID,
-			prepared: prepared, emit: emit,
+			svc: s, conversation: input.conversation, messageID: input.messageID,
+			prepared: input.snapshot, emit: input.emit,
 		})
 	}
 
 	hooks := harness.NewHookChain(writableChangeSetHook{
-		projectWritable: prepared.projectWritable,
-		allowsChanges:   profile.AllowsChanges,
+		projectWritable: input.snapshot.projectWritable,
+		allowsChanges:   input.profile.AllowsChanges,
 	})
 
 	session := &harness.SessionState{
-		Messages: []ai.Message{{Role: ai.RoleUser, Content: userContent}},
+		Messages: []ai.Message{{Role: ai.RoleUser, Content: input.userContent}},
 	}
-	assembler := newContextAssembler(profile, prepared, history, session)
+	assembler := newContextAssembler(input.profile, input.snapshot, input.history, session)
 
 	loop := harness.NewAgentLoop(s.provider, assembler, registry, hooks, harness.LoopConfig{
 		MaxSteps:          workspaceAgentMaxTurns,
@@ -185,15 +201,15 @@ func (s *service) runWorkspaceAgent(ctx context.Context, conversation domain.AIC
 
 	reasoningNotified := false
 	return loop.Run(agentCtx, session, harness.Callbacks{
-		OnTextDelta: onTextDelta,
+		OnTextDelta: input.onTextDelta,
 		OnReasoningDelta: func(_ string) error {
 			if reasoningNotified {
 				return nil
 			}
 			reasoningNotified = true
-			return emit(StreamEvent{
+			return input.emit(StreamEvent{
 				Type:      StreamEventTypeProgress,
-				MessageID: messageID,
+				MessageID: input.messageID,
 				Text:      "正在深度思考",
 			})
 		},

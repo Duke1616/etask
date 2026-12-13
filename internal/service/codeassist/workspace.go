@@ -68,7 +68,7 @@ type workspaceFileContent struct {
 }
 
 func (s *service) readWorkspaceFiles(ctx context.Context, projectID int64,
-	prepared preparedContext, arguments string, budget *workspaceReadBudget) (json.RawMessage, error) {
+	prepared workspaceSnapshot, arguments string, budget *workspaceReadBudget) (json.RawMessage, error) {
 	var request readWorkspaceFilesArguments
 	if err := json.Unmarshal([]byte(arguments), &request); err != nil {
 		return nil, workspaceToolErrorf("invalid workspace read request")
@@ -143,7 +143,7 @@ func containsSensitiveWorkspaceContent(content string) bool {
 }
 
 func (s *service) loadWorkspaceFile(ctx context.Context, projectID int64,
-	prepared preparedContext, node domain.WorkspaceNode) (workspaceFileContent, error) {
+	prepared workspaceSnapshot, node domain.WorkspaceNode) (workspaceFileContent, error) {
 	result := workspaceFileContent{
 		Path: node.RuntimePath, Layer: string(node.Layer), Readonly: node.Readonly,
 	}

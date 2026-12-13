@@ -71,7 +71,7 @@ const baseInstructions = `你是 etask Codebook 的项目代码助手，帮助�
 - 涉及具体逻辑或修改建议时，指明对应的文件路径和关键位置，便于用户核对。
 - 使用简体中文回答。`
 
-func buildProfileInstructions(profile assistantProfile, prepared preparedContext) string {
+func buildProfileInstructions(profile assistantProfile, prepared workspaceSnapshot) string {
 	var sections []string
 	if profile.Instructions != "" {
 		sections = append(sections, "本轮协作要求：\n"+profile.Instructions)
@@ -84,7 +84,7 @@ func buildProfileInstructions(profile assistantProfile, prepared preparedContext
 	return strings.Join(sections, "\n\n")
 }
 
-type preparedContext struct {
+type workspaceSnapshot struct {
 	project         domain.CodebookProject
 	node            domain.Codebook
 	base            domain.CodebookVersion
@@ -93,17 +93,17 @@ type preparedContext struct {
 	projectWritable bool
 }
 
-func (s *service) prepareContext(ctx context.Context, conversation domain.AIConversation,
-	request domain.AIChatContext) (preparedContext, error) {
+func (s *service) loadWorkspaceSnapshot(ctx context.Context, conversation domain.AIConversation,
+	request domain.AIChatContext) (workspaceSnapshot, error) {
 	project, err := s.codebooks.GetProjectByID(ctx, conversation.ProjectID)
 	if err != nil {
-		return preparedContext{}, err
+		return workspaceSnapshot{}, err
 	}
 	tree, err := s.workspace.Tree(ctx, conversation.ProjectID)
 	if err != nil {
-		return preparedContext{}, err
+		return workspaceSnapshot{}, err
 	}
-	prepared := preparedContext{
+	prepared := workspaceSnapshot{
 		project:         project,
 		workspaceTree:   tree,
 		projectWritable: project.Status != domain.CodebookProjectStatusArchived,
@@ -112,24 +112,24 @@ func (s *service) prepareContext(ctx context.Context, conversation domain.AIConv
 		return prepared, nil
 	}
 	if len(request.EditorCode) > maxEditorCodeLength {
-		return preparedContext{}, fmt.Errorf("%w: editor context is too large", errs.ErrInvalidParameter)
+		return workspaceSnapshot{}, fmt.Errorf("%w: editor context is too large", errs.ErrInvalidParameter)
 	}
 	node, err := s.codebooks.GetByID(ctx, request.NodeID)
 	if err != nil {
-		return preparedContext{}, err
+		return workspaceSnapshot{}, err
 	}
 	if !node.IsFile() || node.ProjectID != conversation.ProjectID {
-		return preparedContext{}, fmt.Errorf("%w: invalid AI Codebook context", errs.ErrInvalidParameter)
+		return workspaceSnapshot{}, fmt.Errorf("%w: invalid AI Codebook context", errs.ErrInvalidParameter)
 	}
 	if request.BaseVersionID <= 0 || node.CurrentVersionID != request.BaseVersionID {
-		return preparedContext{}, errs.ErrCodebookVersionConflict
+		return workspaceSnapshot{}, errs.ErrCodebookVersionConflict
 	}
 	base, err := s.codebooks.GetVersionByID(ctx, request.BaseVersionID)
 	if err != nil {
-		return preparedContext{}, err
+		return workspaceSnapshot{}, err
 	}
 	if base.NodeID != node.ID {
-		return preparedContext{}, fmt.Errorf("%w: invalid Codebook base version", errs.ErrInvalidParameter)
+		return workspaceSnapshot{}, fmt.Errorf("%w: invalid Codebook base version", errs.ErrInvalidParameter)
 	}
 	editorCode := request.EditorCode
 	if editorCode == "" {
@@ -147,7 +147,7 @@ func (s *service) prepareContext(ctx context.Context, conversation domain.AIConv
 // 3. profileStage：本轮协作 Profile 与只读状态约束
 // 4. workspaceStage：以紧凑 Markdown 呈现当前编辑器文件与工作区路径清单
 // 5. historyStage：数据库中的多轮对话历史与本轮动态会话消息
-func newContextAssembler(profile assistantProfile, prepared preparedContext,
+func newContextAssembler(profile assistantProfile, prepared workspaceSnapshot,
 	history []domain.AIMessage, session *harness.SessionState) *harness.ContextAssembler {
 	return harness.NewContextAssembler(
 		harness.StageFunc(func(_ context.Context, msgs []ai.Message) []ai.Message {
@@ -197,7 +197,7 @@ func newContextAssembler(profile assistantProfile, prepared preparedContext,
 	)
 }
 
-func buildWorkspaceContextMessage(prepared preparedContext) string {
+func buildWorkspaceContextMessage(prepared workspaceSnapshot) string {
 	var sb strings.Builder
 	if prepared.node.ID > 0 {
 		fmt.Fprintf(&sb, "## 当前编辑器打开的文件\n- 文件名: %s (node_id=%d, base_version_id=%d)\n````\n%s\n````\n",

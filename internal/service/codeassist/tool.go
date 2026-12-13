@@ -23,7 +23,7 @@ type readWorkspaceFilesTool struct {
 	svc       *service
 	projectID int64
 	messageID int64
-	prepared  preparedContext
+	prepared  workspaceSnapshot
 	budget    *workspaceReadBudget
 	emit      EventEmitter
 }
@@ -73,7 +73,7 @@ type searchWorkspaceTool struct {
 	svc       *service
 	projectID int64
 	messageID int64
-	prepared  preparedContext
+	prepared  workspaceSnapshot
 	emit      EventEmitter
 }
 
@@ -192,7 +192,7 @@ type proposeChangeSetTool struct {
 	svc          *service
 	conversation domain.AIConversation
 	messageID    int64
-	prepared     preparedContext
+	prepared     workspaceSnapshot
 	emit         EventEmitter
 }
 

@@ -21,7 +21,7 @@ func TestNormalizeWorkspacePath(t *testing.T) {
 
 func TestWorkspaceReadReturnsRecoverableToolErrorForUnknownPath(t *testing.T) {
 	service := &service{}
-	_, err := service.readWorkspaceFiles(t.Context(), 3, preparedContext{},
+	_, err := service.readWorkspaceFiles(t.Context(), 3, workspaceSnapshot{},
 		`{"paths":["missing.yml"]}`, &workspaceReadBudget{files: make(map[string]int)})
 
 	var toolErr *workspaceToolError

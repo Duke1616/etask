@@ -341,7 +341,7 @@ func TestCreateChangeSetSupportsFileRename(t *testing.T) {
 	}, nil)
 	repo := &codeAssistRepositoryStub{}
 	service := &service{repo: repo, codebooks: codebooks}
-	prepared := preparedContext{
+	prepared := workspaceSnapshot{
 		projectWritable: true,
 		project:         domain.CodebookProject{ID: 3, SourceRevision: 7},
 		workspaceTree: []domain.WorkspaceNode{{
@@ -373,7 +373,7 @@ func TestCreateChangeSetSupportsFileRename(t *testing.T) {
 
 func TestCreateChangeSetRejectsRenameContent(t *testing.T) {
 	service := &service{}
-	prepared := preparedContext{
+	prepared := workspaceSnapshot{
 		projectWritable: true,
 		project:         domain.CodebookProject{ID: 3, SourceRevision: 7},
 	}
@@ -408,7 +408,7 @@ func TestCreateChangeSetSupportsFileDeleteAndDeduplicatesBlobs(t *testing.T) {
 		{ID: 17, StorageType: domain.CodebookContentBlob, ObjectKey: "blob/b"},
 	}, nil)
 	service := &service{codebooks: codebooks, repo: &codeAssistRepositoryStub{}}
-	prepared := preparedContext{
+	prepared := workspaceSnapshot{
 		projectWritable: true,
 		project:         domain.CodebookProject{ID: 3, SourceRevision: 7},
 		workspaceTree: []domain.WorkspaceNode{{

@@ -30,7 +30,7 @@ type proposedFileChange struct {
 }
 
 func (s *service) createWorkspaceChangeSet(ctx context.Context,
-	conversation domain.AIConversation, messageID int64, prepared preparedContext,
+	conversation domain.AIConversation, messageID int64, prepared workspaceSnapshot,
 	arguments string) (domain.AIChangeSet, error) {
 	var proposal changeSetArguments
 	if err := json.Unmarshal([]byte(arguments), &proposal); err != nil {
@@ -40,7 +40,7 @@ func (s *service) createWorkspaceChangeSet(ctx context.Context,
 }
 
 func (s *service) createChangeSet(ctx context.Context, conversation domain.AIConversation,
-	messageID int64, prepared preparedContext, proposal changeSetArguments) (domain.AIChangeSet, error) {
+	messageID int64, prepared workspaceSnapshot, proposal changeSetArguments) (domain.AIChangeSet, error) {
 	if !prepared.projectWritable {
 		return domain.AIChangeSet{}, fmt.Errorf("AI cannot propose changes for a readonly project")
 	}
