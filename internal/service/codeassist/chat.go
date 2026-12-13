@@ -22,31 +22,15 @@ const (
 )
 
 func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit EventEmitter) error {
-	if emit == nil {
-		return fmt.Errorf("%w: AI event emitter is required", errs.ErrInvalidParameter)
-	}
-	request.Content = strings.TrimSpace(request.Content)
-	if request.ConversationID <= 0 || request.Content == "" || len(request.Content) > maxUserMessageLength {
-		return fmt.Errorf("%w: invalid AI chat request", errs.ErrInvalidParameter)
-	}
-	profile, err := resolveProfile(request.ProfileID)
+	profile, trimmedContent, err := validateChatRequest(request, emit)
 	if err != nil {
 		return err
 	}
-	conversation, err := s.userConversation(ctx, request.ConversationID)
+	conversation, release, err := s.acquireConversationRun(ctx, request.ConversationID)
 	if err != nil {
 		return err
 	}
-	userID := ctxutil.GetUserID(ctx).Int64()
-	runToken := uuid.NewString()
-	if err = s.repo.ClaimConversation(ctx, conversation.ID, userID, runToken); err != nil {
-		return err
-	}
-	defer func() {
-		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageSettleTimeout)
-		defer cancel()
-		_ = s.repo.ReleaseConversation(settleCtx, conversation.ID, runToken)
-	}()
+	defer release()
 
 	snapshot, err := s.loadWorkspaceSnapshot(ctx, conversation, request.Context)
 	if err != nil {
@@ -56,18 +40,91 @@ func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit E
 	if err != nil {
 		return err
 	}
-	if _, err = s.repo.CreateMessage(ctx, domain.AIMessage{
-		ConversationID: conversation.ID,
+	assistantMessage, err := s.createTurnMessages(ctx, conversation.ID, profile, trimmedContent)
+	if err != nil {
+		return err
+	}
+
+	startedAt := time.Now()
+	var content strings.Builder
+	if err = emit(StreamEvent{Type: StreamEventTypeStarted, MessageID: assistantMessage.ID}); err != nil {
+		return s.failMessage(ctx, assistantMessage, "", startedAt, emit, err)
+	}
+
+	safeEmit := newThreadSafeEmitter(emit)
+	result, err := s.runWorkspaceAgent(ctx, agentRunInput{
+		conversation: conversation,
+		messageID:    assistantMessage.ID,
+		profile:      profile,
+		history:      history,
+		userContent:  trimmedContent,
+		snapshot:     snapshot,
+		onTextDelta: func(delta string) error {
+			content.WriteString(delta)
+			return safeEmit(StreamEvent{
+				Type: StreamEventTypeDelta, MessageID: assistantMessage.ID, Text: delta,
+			})
+		},
+		emit: safeEmit,
+	})
+	if err != nil {
+		return s.failMessage(ctx, assistantMessage, content.String(), startedAt, emit, err)
+	}
+
+	finalText := content.String()
+	if finalText == "" && strings.TrimSpace(result.Text) != "" {
+		finalText = result.Text
+	}
+	return s.completeMessage(ctx, assistantMessage, finalText, result.Usage, startedAt, emit)
+}
+
+func validateChatRequest(request domain.AIChatRequest, emit EventEmitter) (assistantProfile, string, error) {
+	if emit == nil {
+		return assistantProfile{}, "", fmt.Errorf("%w: AI event emitter is required", errs.ErrInvalidParameter)
+	}
+	content := strings.TrimSpace(request.Content)
+	if request.ConversationID <= 0 || content == "" || len(content) > maxUserMessageLength {
+		return assistantProfile{}, "", fmt.Errorf("%w: invalid AI chat request", errs.ErrInvalidParameter)
+	}
+	profile, err := resolveProfile(request.ProfileID)
+	if err != nil {
+		return assistantProfile{}, "", err
+	}
+	return profile, content, nil
+}
+
+func (s *service) acquireConversationRun(ctx context.Context, conversationID int64) (domain.AIConversation, func(), error) {
+	conversation, err := s.userConversation(ctx, conversationID)
+	if err != nil {
+		return domain.AIConversation{}, nil, err
+	}
+	userID := ctxutil.GetUserID(ctx).Int64()
+	runToken := uuid.NewString()
+	if err = s.repo.ClaimConversation(ctx, conversation.ID, userID, runToken); err != nil {
+		return domain.AIConversation{}, nil, err
+	}
+	release := func() {
+		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageSettleTimeout)
+		defer cancel()
+		_ = s.repo.ReleaseConversation(settleCtx, conversation.ID, runToken)
+	}
+	return conversation, release, nil
+}
+
+func (s *service) createTurnMessages(ctx context.Context, conversationID int64,
+	profile assistantProfile, userContent string) (domain.AIMessage, error) {
+	if _, err := s.repo.CreateMessage(ctx, domain.AIMessage{
+		ConversationID: conversationID,
 		Role:           domain.AIMessageRoleUser,
-		Content:        request.Content,
+		Content:        userContent,
 		Status:         domain.AIMessageStatusCompleted,
 		ProfileID:      profile.ID,
 		ProfileVersion: profile.Version,
 	}); err != nil {
-		return err
+		return domain.AIMessage{}, err
 	}
-	assistantMessage, err := s.repo.CreateMessage(ctx, domain.AIMessage{
-		ConversationID: conversation.ID,
+	return s.repo.CreateMessage(ctx, domain.AIMessage{
+		ConversationID: conversationID,
 		Role:           domain.AIMessageRoleAssistant,
 		Status:         domain.AIMessageStatusStreaming,
 		Provider:       s.provider.Name(),
@@ -75,75 +132,47 @@ func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit E
 		ProfileID:      profile.ID,
 		ProfileVersion: profile.Version,
 	})
-	if err != nil {
-		return err
-	}
+}
 
-	startedAt := time.Now()
-	var content strings.Builder
-	// 请求断开后仍用独立上下文收敛消息和会话状态，避免遗留 STREAMING 记录。
-	fail := func(cause error) error {
-		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageSettleTimeout)
-		defer cancel()
-		status := domain.AIMessageStatusFailed
-		if ctx.Err() != nil {
-			status = domain.AIMessageStatusCancelled
-		}
-		assistantMessage.Content = content.String()
-		assistantMessage.LatencyMillis = time.Since(startedAt).Milliseconds()
-		_ = s.repo.FailMessage(settleCtx, assistantMessage, status, cause.Error())
-		_ = emit(StreamEvent{
-			Type: StreamEventTypeFailed, MessageID: assistantMessage.ID, Err: cause,
-		})
-		return cause
-	}
-	if err = emit(StreamEvent{Type: StreamEventTypeStarted, MessageID: assistantMessage.ID}); err != nil {
-		return fail(err)
-	}
-
-	var emitMu sync.Mutex
-	safeEmit := func(event StreamEvent) error {
-		emitMu.Lock()
-		defer emitMu.Unlock()
-		return emit(event)
-	}
-
-	onTextDelta := func(delta string) error {
-		content.WriteString(delta)
-		return safeEmit(StreamEvent{
-			Type:      StreamEventTypeDelta,
-			MessageID: assistantMessage.ID,
-			Text:      delta,
-		})
-	}
-
-	result, err := s.runWorkspaceAgent(ctx, agentRunInput{
-		conversation: conversation,
-		messageID:    assistantMessage.ID,
-		profile:      profile,
-		history:      history,
-		userContent:  request.Content,
-		snapshot:     snapshot,
-		onTextDelta:  onTextDelta,
-		emit:         safeEmit,
-	})
-	if err != nil {
-		return fail(err)
-	}
-
-	if content.Len() == 0 && strings.TrimSpace(result.Text) != "" {
-		content.WriteString(result.Text)
-	}
-	assistantMessage.Content = content.String()
-	assistantMessage.InputTokens = result.Usage.InputTokens
-	assistantMessage.OutputTokens = result.Usage.OutputTokens
-	assistantMessage.LatencyMillis = time.Since(startedAt).Milliseconds()
-	if err = s.repo.CompleteMessage(ctx, assistantMessage); err != nil {
-		return fail(err)
+func (s *service) completeMessage(ctx context.Context, message domain.AIMessage,
+	finalText string, usage ai.Usage, startedAt time.Time, emit EventEmitter) error {
+	message.Content = finalText
+	message.InputTokens = usage.InputTokens
+	message.OutputTokens = usage.OutputTokens
+	message.LatencyMillis = time.Since(startedAt).Milliseconds()
+	if err := s.repo.CompleteMessage(ctx, message); err != nil {
+		return s.failMessage(ctx, message, finalText, startedAt, emit, err)
 	}
 	return emit(StreamEvent{
-		Type: StreamEventTypeCompleted, MessageID: assistantMessage.ID, Usage: result.Usage,
+		Type: StreamEventTypeCompleted, MessageID: message.ID, Usage: usage,
 	})
+}
+
+// failMessage 在请求取消或失败后使用独立上下文收敛消息状态，避免数据库遗留 STREAMING 记录。
+func (s *service) failMessage(ctx context.Context, message domain.AIMessage,
+	partialContent string, startedAt time.Time, emit EventEmitter, cause error) error {
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageSettleTimeout)
+	defer cancel()
+	status := domain.AIMessageStatusFailed
+	if ctx.Err() != nil {
+		status = domain.AIMessageStatusCancelled
+	}
+	message.Content = partialContent
+	message.LatencyMillis = time.Since(startedAt).Milliseconds()
+	_ = s.repo.FailMessage(settleCtx, message, status, cause.Error())
+	_ = emit(StreamEvent{
+		Type: StreamEventTypeFailed, MessageID: message.ID, Err: cause,
+	})
+	return cause
+}
+
+func newThreadSafeEmitter(emit EventEmitter) EventEmitter {
+	var mu sync.Mutex
+	return func(event StreamEvent) error {
+		mu.Lock()
+		defer mu.Unlock()
+		return emit(event)
+	}
 }
 
 type agentRunInput struct {
