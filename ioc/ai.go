@@ -30,6 +30,10 @@ func InitAIProvider() ai.Provider {
 	if err := config.UnmarshalKey("ai", &cfg); err != nil {
 		return unavailableAIProvider(err)
 	}
+	return initProviderFromConfig(cfg)
+}
+
+func initProviderFromConfig(cfg aiConfig) ai.Provider {
 	providerName := strings.ToLower(strings.TrimSpace(cfg.Provider))
 	if providerName == "" {
 		return ai.NewUnavailableProvider("AI provider is not configured")

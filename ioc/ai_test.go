@@ -10,61 +10,58 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInitRawChatProviderUsesDedicatedAdapter(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		writer.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprint(writer, "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"name\":\"propose_code\"}}\n\n")
-		_, _ = fmt.Fprint(writer, "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{}\"}\n\n")
-		_, _ = fmt.Fprint(writer, "data: {\"type\":\"response.function_call_arguments.done\",\"arguments\":\"{}\"}\n\n")
-		_, _ = fmt.Fprint(writer, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{}}}\n\n")
-	}))
-	defer server.Close()
-	t.Setenv("RAWCHAT_API_KEY", "test-key")
-
-	provider := initRawChatProvider(aiConfig{Endpoint: server.URL, Model: "test-model"})
-	require.Equal(t, "rawchat", provider.Name())
-	stream, err := provider.Stream(t.Context(), ai.Request{})
-	require.NoError(t, err)
-	defer stream.Close()
-
-	var toolName string
-	for stream.Next() {
-		if stream.Current().ToolCall != nil {
-			toolName = stream.Current().ToolCall.Name
-		}
-	}
-	require.NoError(t, stream.Err())
-	require.Equal(t, "propose_code", toolName)
-}
-
-func TestInitQwenProviderStreamsThroughEino(t *testing.T) {
+func TestInitProviderFromConfig_ChatCompletions(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		require.Equal(t, "/v1/chat/completions", request.URL.Path)
 		writer.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprint(writer, "data: {\"id\":\"chat-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"正在分析\"}}]}\n\n")
-		_, _ = fmt.Fprint(writer, "data: {\"id\":\"chat-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":3,\"total_tokens\":8}}\n\n")
+		_, _ = fmt.Fprint(writer, "data: {\"id\":\"chat-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"正在分析\"}}]}\n\n")
+		_, _ = fmt.Fprint(writer, "data: {\"id\":\"chat-1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":3}}\n\n")
 		_, _ = fmt.Fprint(writer, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
-	provider := initQwenProvider(aiConfig{
-		Endpoint: server.URL + "/v1", Model: "qwen-14b", MaxOutputTokens: 128,
-	})
-	require.Equal(t, "qwen", provider.Name())
-	stream, err := provider.Stream(t.Context(), ai.Request{
-		Instructions: "system", Input: "user",
-	})
-	require.NoError(t, err)
-	defer stream.Close()
+	for _, tc := range []struct {
+		provider string
+		envKey   string
+	}{
+		{provider: "openai", envKey: "OPENAI_API_KEY"},
+		{provider: "rawchat", envKey: "RAWCHAT_API_KEY"},
+		{provider: "qwen", envKey: "QWEN_API_KEY"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			t.Setenv(tc.envKey, "test-key")
+			provider := initProviderFromConfig(aiConfig{
+				Provider:        tc.provider,
+				Endpoint:        server.URL + "/v1",
+				Model:           "test-model",
+				MaxOutputTokens: 128,
+			})
+			require.Equal(t, tc.provider, provider.Name())
 
-	events := make([]ai.Event, 0, 2)
-	for stream.Next() {
-		events = append(events, stream.Current())
+			stream, err := provider.Stream(t.Context(), ai.Request{
+				Messages: []ai.Message{
+					{Role: ai.RoleSystem, Content: "system"},
+					{Role: ai.RoleUser, Content: "user"},
+				},
+			})
+			require.NoError(t, err)
+			defer stream.Close()
+
+			var events []ai.Event
+			for stream.Next() {
+				events = append(events, stream.Current())
+			}
+			require.NoError(t, stream.Err())
+			require.Len(t, events, 2)
+			require.Equal(t, ai.EventTypeTextDelta, events[0].Type)
+			require.Equal(t, "正在分析", events[0].Text)
+			require.Equal(t, ai.EventTypeCompleted, events[1].Type)
+		})
 	}
+}
 
-	require.NoError(t, stream.Err())
-	require.Len(t, events, 2)
-	require.Equal(t, ai.EventTypeTextDelta, events[0].Type)
-	require.Equal(t, "正在分析", events[0].Text)
-	require.Equal(t, ai.EventTypeCompleted, events[1].Type)
+func TestInitProviderFromConfig_Unavailable(t *testing.T) {
+	provider := initProviderFromConfig(aiConfig{Provider: "unknown"})
+	require.Equal(t, "unavailable", provider.Name())
+	require.Error(t, ai.EnsureAvailable(provider))
 }
