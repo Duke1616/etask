@@ -98,6 +98,8 @@ func (p *Provider) Stream(ctx context.Context, request internalai.Request) (inte
 	}, nil
 }
 
+// doWithRetry 仅在 SSE 建连握手阶段对网络瞬时错误或 429/5xx 进行短退避重试；
+// 一旦收到 200 OK 开始消费流，绝不重试以避免重复吐字或重复计费。
 func (p *Provider) doWithRetry(ctx context.Context, url string, payload []byte) (*http.Response, error) {
 	strat, _ := retry.NewRetry(retry.Config{
 		Type: "exponential",
@@ -310,6 +312,7 @@ func (s *chatStream) Next() bool {
 				s.done = true
 				return false
 			}
+			// 兼容部分代理网关返回 HTTP 200 但响应体为普通 JSON 错误而非 SSE 流的情况。
 			if !s.sawData && s.nonSSEBuf.Len() > 0 {
 				s.err = fmt.Errorf("unexpected non-SSE response from AI endpoint: %s", strings.TrimSpace(s.nonSSEBuf.String()))
 				s.done = true

@@ -51,6 +51,7 @@ func (s *ToolScheduler) Execute(ctx context.Context, calls []ai.ToolCall) []Tool
 			break
 		}
 		if s.isConcurrencySafe(calls[i].Name) {
+			// 将连续的只读工具攒成一批并发执行，遇到写操作前等待整批完成，兼顾吞吐与写顺序确定性。
 			j := i
 			for j < len(calls) && s.isConcurrencySafe(calls[j].Name) {
 				j++
@@ -83,6 +84,8 @@ func (s *ToolScheduler) Execute(ctx context.Context, calls []ai.ToolCall) []Tool
 		}
 	}
 
+	// 即使中途被取消，也必须为剩余 tool_call 补齐对应的取消结果；
+	// 否则历史记录会出现悬空的 tool_calls，导致下一轮请求触发模型协议校验失败。
 	for k := range results {
 		if results[k].Call.ID == "" && results[k].Call.Name == "" {
 			results[k] = ToolResult{
@@ -100,6 +103,8 @@ func (s *ToolScheduler) isConcurrencySafe(name string) bool {
 	return ok && t.IsConcurrencySafe()
 }
 
+// runOne 执行单个工具调用：未知工具、钩子拒绝及普通业务错误均回填给模型自我修正，
+// 仅 ErrFatalTool 与上下文取消会上抛中止控制循环。
 func (s *ToolScheduler) runOne(ctx context.Context, call ai.ToolCall) (res ToolResult) {
 	res = ToolResult{Call: call}
 	tool, ok := s.registry.Find(call.Name)

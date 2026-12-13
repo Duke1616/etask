@@ -12,79 +12,42 @@ import (
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
 	codeassistSvc "github.com/Duke1616/etask/internal/service/codeassist"
+	codeassistmocks "github.com/Duke1616/etask/internal/service/codeassist/mocks"
 	"github.com/ecodeclub/ginx"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 )
-
-type serviceStub struct{ codeassistSvc.Service }
-
-type panicServiceStub struct{ codeassistSvc.Service }
-
-type delayedServiceStub struct{ codeassistSvc.Service }
 
 func TestToChatRequestMapsProfile(t *testing.T) {
 	request := toChatRequest(ChatReq{
-		ConversationID: 1, ProfileID: "ansible", Content: "审阅项目",
+		ConversationID: 1, ProfileID: "review", Content: "审阅项目",
 		Context: ChatContextReq{NodeID: 2, BaseVersionID: 3, EditorCode: "---\n"},
 	})
 
-	require.Equal(t, "ansible", request.ProfileID)
+	require.Equal(t, "review", request.ProfileID)
 	require.Equal(t, int64(2), request.Context.NodeID)
-}
-
-func (panicServiceStub) Chat(context.Context, domain.AIChatRequest,
-	codeassistSvc.EventEmitter) error {
-	panic("provider panic")
-}
-
-func (delayedServiceStub) Chat(_ context.Context, _ domain.AIChatRequest,
-	emit codeassistSvc.EventEmitter) error {
-	if err := emit(codeassistSvc.StreamEvent{
-		Type: codeassistSvc.StreamEventTypeStarted, MessageID: 10,
-	}); err != nil {
-		return err
-	}
-	time.Sleep(80 * time.Millisecond)
-	if err := emit(codeassistSvc.StreamEvent{
-		Type: codeassistSvc.StreamEventTypeDelta, MessageID: 10, Text: "第一段",
-	}); err != nil {
-		return err
-	}
-	time.Sleep(80 * time.Millisecond)
-	if err := emit(codeassistSvc.StreamEvent{
-		Type: codeassistSvc.StreamEventTypeDelta, MessageID: 10, Text: "第二段",
-	}); err != nil {
-		return err
-	}
-	return emit(codeassistSvc.StreamEvent{
-		Type: codeassistSvc.StreamEventTypeCompleted, MessageID: 10,
-	})
-}
-
-func (serviceStub) Chat(_ context.Context, _ domain.AIChatRequest,
-	emit codeassistSvc.EventEmitter) error {
-	if err := emit(codeassistSvc.StreamEvent{
-		Type: codeassistSvc.StreamEventTypeStarted, MessageID: 10,
-	}); err != nil {
-		return err
-	}
-	if err := emit(codeassistSvc.StreamEvent{
-		Type: codeassistSvc.StreamEventTypeDelta, MessageID: 10, Text: "正在分析",
-	}); err != nil {
-		return err
-	}
-	return emit(codeassistSvc.StreamEvent{
-		Type: codeassistSvc.StreamEventTypeCompleted, MessageID: 10,
-	})
 }
 
 func TestStreamChatWritesSSE(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	ctrl := gomock.NewController(t)
+	svc := codeassistmocks.NewMockService(ctrl)
+	svc.EXPECT().Chat(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ domain.AIChatRequest, emit codeassistSvc.EventEmitter) error {
+			if err := emit(codeassistSvc.StreamEvent{Type: codeassistSvc.StreamEventTypeStarted, MessageID: 10}); err != nil {
+				return err
+			}
+			if err := emit(codeassistSvc.StreamEvent{Type: codeassistSvc.StreamEventTypeDelta, MessageID: 10, Text: "正在分析"}); err != nil {
+				return err
+			}
+			return emit(codeassistSvc.StreamEvent{Type: codeassistSvc.StreamEventTypeCompleted, MessageID: 10})
+		})
+
 	response := httptest.NewRecorder()
 	ginContext, _ := gin.CreateTestContext(response)
-	ginContext.Request = httptest.NewRequest("POST", "/api/code-assist/message/stream", nil)
-	handler := NewHandler(serviceStub{})
+	ginContext.Request = httptest.NewRequest("POST", "/api/streams/code-assist/message", nil)
+	handler := NewHandler(svc)
 
 	_, err := handler.StreamChat(&ginx.Context{Context: ginContext}, ChatReq{
 		ConversationID: 1, Content: "分析当前脚本",
@@ -100,8 +63,26 @@ func TestStreamChatWritesSSE(t *testing.T) {
 
 func TestStreamChatFlushesEventsImmediately(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	ctrl := gomock.NewController(t)
+	svc := codeassistmocks.NewMockService(ctrl)
+	svc.EXPECT().Chat(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ domain.AIChatRequest, emit codeassistSvc.EventEmitter) error {
+			if err := emit(codeassistSvc.StreamEvent{Type: codeassistSvc.StreamEventTypeStarted, MessageID: 10}); err != nil {
+				return err
+			}
+			time.Sleep(80 * time.Millisecond)
+			if err := emit(codeassistSvc.StreamEvent{Type: codeassistSvc.StreamEventTypeDelta, MessageID: 10, Text: "第一段"}); err != nil {
+				return err
+			}
+			time.Sleep(80 * time.Millisecond)
+			if err := emit(codeassistSvc.StreamEvent{Type: codeassistSvc.StreamEventTypeDelta, MessageID: 10, Text: "第二段"}); err != nil {
+				return err
+			}
+			return emit(codeassistSvc.StreamEvent{Type: codeassistSvc.StreamEventTypeCompleted, MessageID: 10})
+		})
+
 	router := gin.New()
-	handler := NewHandler(delayedServiceStub{})
+	handler := NewHandler(svc)
 	router.POST("/stream", ginx.B[ChatReq](handler.StreamChat))
 	server := httptest.NewServer(router)
 	defer server.Close()
@@ -131,10 +112,17 @@ func TestStreamChatFlushesEventsImmediately(t *testing.T) {
 
 func TestStreamChatRecoversBackgroundPanic(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	ctrl := gomock.NewController(t)
+	svc := codeassistmocks.NewMockService(ctrl)
+	svc.EXPECT().Chat(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, domain.AIChatRequest, codeassistSvc.EventEmitter) error {
+			panic("provider panic")
+		})
+
 	response := httptest.NewRecorder()
 	ginContext, _ := gin.CreateTestContext(response)
-	ginContext.Request = httptest.NewRequest("POST", "/api/code-assist/message/stream", nil)
-	handler := NewHandler(panicServiceStub{})
+	ginContext.Request = httptest.NewRequest("POST", "/api/streams/code-assist/message", nil)
+	handler := NewHandler(svc)
 
 	_, err := handler.StreamChat(&ginx.Context{Context: ginContext}, ChatReq{
 		ConversationID: 1, Content: "分析当前脚本",

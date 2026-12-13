@@ -7,6 +7,7 @@ import (
 	"github.com/Duke1616/etask/internal/repository/dao"
 )
 
+//go:generate go tool mockgen -source=./code_assist.go -package=repositorymocks -destination=./mocks/code_assist.mock.go -typed
 // CodeAssistRepository 定义 AI 会话和候选代码仓储能力。
 type CodeAssistRepository interface {
 	// CreateConversation 创建 AI 会话。

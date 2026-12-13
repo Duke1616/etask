@@ -71,6 +71,7 @@ type Event struct {
 	Err       error
 }
 
+//go:generate go tool mockgen -source=./provider.go -package=aimocks -destination=./mocks/provider.mock.go -typed
 // Stream 是一次模型流式响应。
 type Stream interface {
 	// Next 推进到下一个事件。

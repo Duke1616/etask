@@ -159,6 +159,8 @@ func MicroCompact(messages []ai.Message, keepRecent int) []ai.Message {
 	return out
 }
 
+// dropOldestTurns 兜底裁剪：仅按完整用户轮次边界丢弃最早历史，并始终保留前缀 System 消息，
+// 避免从中间切断 assistant(tool_calls) 与 tool 响应的配对关系。
 func dropOldestTurns(window []ai.Message, tokenLimit int) []ai.Message {
 	for EstimateTokens(window) > tokenLimit {
 		nextTurn := findUserBoundaryFromEnd(window, 1)
@@ -183,6 +185,8 @@ func dropOldestTurns(window []ai.Message, tokenLimit int) []ai.Message {
 	return window
 }
 
+// autoCompact 对较早轮次调用模型生成摘要。
+// 摘要请求会将历史渲染为纯文本而不直接透传 tool_calls，避免在未附带工具定义时触发接口协议校验报错。
 func autoCompact(ctx context.Context, provider ai.Provider, messages []ai.Message, keepTurns int) []ai.Message {
 	cutIdx := findUserBoundaryFromEnd(messages, keepTurns)
 	if cutIdx <= 0 {

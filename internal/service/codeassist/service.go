@@ -45,6 +45,7 @@ type StreamEvent struct {
 // EventEmitter 接收一次对话产生的实时事件。
 type EventEmitter func(StreamEvent) error
 
+//go:generate go tool mockgen -source=./service.go -package=codeassistmocks -destination=./mocks/service.mock.go -typed
 // Service 定义 AI 代码助手业务能力。
 type Service interface {
 	// CreateConversation 创建项目级 AI 会话。

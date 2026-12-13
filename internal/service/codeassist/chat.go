@@ -93,6 +93,8 @@ func validateChatRequest(request domain.AIChatRequest, emit EventEmitter) (assis
 	return profile, content, nil
 }
 
+// acquireConversationRun 校验会话归属并抢占生成租约，返回的释放函数使用 WithoutCancel
+// 确保即使客户端中途断开，数据库中的会话锁也能可靠释放。
 func (s *service) acquireConversationRun(ctx context.Context, conversationID int64) (domain.AIConversation, func(), error) {
 	conversation, err := s.userConversation(ctx, conversationID)
 	if err != nil {
