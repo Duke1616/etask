@@ -17,9 +17,14 @@ func TestReadSkillAndTodoWriteTools(t *testing.T) {
 	}
 
 	skillTool := &readSkillTool{messageID: 1, emit: emit}
+	require.Len(t, builtinSkills, 3)
 	content, err := skillTool.Execute(context.Background(), `{"name":"etask-script-migration"}`)
 	require.NoError(t, err)
 	require.Contains(t, content, "ETASK_ARGS_FILE")
+
+	ansibleContent, err := skillTool.Execute(context.Background(), `{"name":"ansible-playbook-guide"}`)
+	require.NoError(t, err)
+	require.Contains(t, ansibleContent, "FQCN")
 
 	unknown, err := skillTool.Execute(context.Background(), `{"name":"missing-skill"}`)
 	require.NoError(t, err)
@@ -31,6 +36,7 @@ func TestReadSkillAndTodoWriteTools(t *testing.T) {
 	require.Contains(t, res, "1/2")
 	require.Equal(t, []string{
 		"正在加载技能：etask-script-migration",
+		"正在加载技能：ansible-playbook-guide",
 		"任务进度 (1/2)：迁移 main.py",
 	}, progress)
 }
