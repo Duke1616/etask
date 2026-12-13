@@ -12,6 +12,7 @@ import (
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/etask/internal/ai"
 	"github.com/Duke1616/etask/internal/ai/harness"
+	harnesslog "github.com/Duke1616/etask/internal/ai/harness/observer/logging"
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/internal/service/codeassist/tools"
@@ -253,9 +254,9 @@ func (s *service) runWorkspaceAgent(ctx context.Context, input agentRunInput) (h
 	agentCtx, cancel := context.WithTimeout(ctx, workspaceAgentMaxDuration)
 	defer cancel()
 
-	loggingObs := harness.NewLoggingObserver(
+	loggingObs := harnesslog.NewObserver(
 		elog.DefaultLogger.With(elog.FieldComponentName("service.codeassist")),
-		harness.WithBaseFields(
+		harnesslog.WithBaseFields(
 			elog.Int64("conversation_id", input.conversation.ID),
 			elog.Int64("message_id", input.messageID),
 		),
@@ -263,11 +264,11 @@ func (s *service) runWorkspaceAgent(ctx context.Context, input agentRunInput) (h
 	observers := harness.NewCompositeObserver(loggingObs, input.recorder)
 
 	provider := harness.WrapProvider(s.provider, observers)
-	registry := harness.WrapRegistry(s.buildToolRegistry(input), observers)
-	hooks := harness.NewHookChain(harness.WrapHook(writableChangeSetHook{
+	registry := s.buildToolRegistry(input)
+	hooks := harness.NewHookChain(writableChangeSetHook{
 		projectWritable: input.snapshot.projectWritable,
 		allowsChanges:   input.profile.AllowsChanges,
-	}, observers))
+	})
 
 	session := &harness.SessionState{
 		Messages: []ai.Message{{Role: ai.RoleUser, Content: input.userContent}},
@@ -280,7 +281,7 @@ func (s *service) runWorkspaceAgent(ctx context.Context, input agentRunInput) (h
 		EnableAutoCompact: true,
 		UserKey: fmt.Sprintf("%d:%d", ctxutil.GetTenantID(ctx).Int64(),
 			ctxutil.GetUserID(ctx).Int64()),
-	})
+	}, harness.WithToolMiddlewares(harness.ObserverMiddleware(observers)))
 
 	reasoningNotified := false
 	return loop.Run(agentCtx, session, harness.Callbacks{

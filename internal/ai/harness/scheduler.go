@@ -24,22 +24,49 @@ type ToolResult struct {
 	Denied         bool
 	Cancelled      bool
 	ReturnDirectly bool
+	Err            error
 	FatalErr       error
+}
+
+// SchedulerOption 配置 ToolScheduler 的扩展选项。
+type SchedulerOption func(*ToolScheduler)
+
+// WithSchedulerMiddlewares 为工具调度器挂载外层洋葱中间件（位于 Hook 校验与 Panic 恢复外层）。
+func WithSchedulerMiddlewares(mws ...ToolMiddleware) SchedulerOption {
+	return func(s *ToolScheduler) {
+		for _, mw := range mws {
+			if mw != nil {
+				s.middlewares = append(s.middlewares, mw)
+			}
+		}
+	}
 }
 
 // ToolScheduler 负责按“只读并行、写操作串行”策略调度一批工具调用，
 // 并严格按模型原始调用顺序返回结果。
 type ToolScheduler struct {
-	registry *ToolRegistry
-	hooks    *HookChain
+	registry    *ToolRegistry
+	hooks       *HookChain
+	middlewares []ToolMiddleware
+	pipeline    ToolHandleFunc
 }
 
 // NewToolScheduler 创建工具调度器。
-func NewToolScheduler(registry *ToolRegistry, hooks *HookChain) *ToolScheduler {
-	return &ToolScheduler{
+func NewToolScheduler(registry *ToolRegistry, hooks *HookChain, opts ...SchedulerOption) *ToolScheduler {
+	s := &ToolScheduler{
 		registry: registry,
 		hooks:    hooks,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	chain := make([]ToolMiddleware, 0, len(s.middlewares)+2)
+	chain = append(chain, s.middlewares...)
+	chain = append(chain, RecoveryMiddleware(), PreExecuteMiddleware(hooks))
+	s.pipeline = ChainToolMiddlewares(executeToolFinal, chain...)
+	return s
 }
 
 // Execute 执行一轮工具调用，保证结果切片与 calls 一一对应且顺序一致。
@@ -103,29 +130,27 @@ func (s *ToolScheduler) isConcurrencySafe(name string) bool {
 	return ok && t.IsConcurrencySafe()
 }
 
-// runOne 执行单个工具调用：未知工具、钩子拒绝及普通业务错误均回填给模型自我修正，
-// 仅 ErrFatalTool 与上下文取消会上抛中止控制循环。
-func (s *ToolScheduler) runOne(ctx context.Context, call ai.ToolCall) (res ToolResult) {
-	res = ToolResult{Call: call}
+// runOne 执行单个工具调用：未知工具直接回填给模型自我修正，其余均通过中间件链执行。
+func (s *ToolScheduler) runOne(ctx context.Context, call ai.ToolCall) ToolResult {
 	tool, ok := s.registry.Find(call.Name)
 	if !ok {
-		res.Output = fmt.Sprintf("未知工具：%s", call.Name)
-		return res
-	}
-	if decision := s.hooks.BeforeExecute(ctx, call, tool); !decision.Allowed {
-		res.Denied = true
-		res.Output = fmt.Sprintf("操作被拦截：%s", decision.Reason)
-		return res
-	}
-
-	defer func() {
-		if r := recover(); r != nil {
-			res.Output = fmt.Sprintf("工具执行异常：%v", r)
+		return ToolResult{
+			Call:   call,
+			Output: fmt.Sprintf("未知工具：%s", call.Name),
+			Err:    fmt.Errorf("unknown tool: %s", call.Name),
 		}
-	}()
+	}
+	return s.pipeline(ctx, &ToolContext{
+		Call: call,
+		Tool: tool,
+	})
+}
 
-	output, err := tool.Execute(ctx, call.Arguments)
+func executeToolFinal(ctx context.Context, tc *ToolContext) ToolResult {
+	res := ToolResult{Call: tc.Call}
+	output, err := tc.Tool.Execute(ctx, tc.Call.Arguments)
 	if err != nil {
+		res.Err = err
 		var fatal ErrFatalTool
 		if errors.As(err, &fatal) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			res.FatalErr = err
@@ -135,6 +160,6 @@ func (s *ToolScheduler) runOne(ctx context.Context, call ai.ToolCall) (res ToolR
 		return res
 	}
 	res.Output = output
-	res.ReturnDirectly = tool.ReturnDirectly()
+	res.ReturnDirectly = tc.Tool.ReturnDirectly()
 	return res
 }

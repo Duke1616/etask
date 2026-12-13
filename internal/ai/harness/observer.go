@@ -5,13 +5,9 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Duke1616/etask/internal/ai"
-	"github.com/gotomicro/ego/core/elog"
 )
-
-const defaultSlowStepThreshold = 2 * time.Second
 
 // StepDescriber 是工具可选实现的能力接口（隐式接口），
 // 用于向观测器提供人类可读的步骤分类（如 "skill" / "tool"）与中文标题，避免外层硬编码 switch-case。
@@ -50,10 +46,10 @@ type LoopObserver interface {
 // NoopObserver 提供 LoopObserver 的空实现，便于扩展方按需内嵌并仅覆写关心的方法。
 type NoopObserver struct{}
 
-func (NoopObserver) OnModelStart(context.Context, int, string) error         { return nil }
-func (NoopObserver) OnModelEnd(context.Context, ModelStepResult) error       { return nil }
-func (NoopObserver) OnToolStart(context.Context, ai.ToolCall, Tool) error    { return nil }
-func (NoopObserver) OnToolEnd(context.Context, ToolStepResult, Tool) error   { return nil }
+func (NoopObserver) OnModelStart(context.Context, int, string) error       { return nil }
+func (NoopObserver) OnModelEnd(context.Context, ModelStepResult) error     { return nil }
+func (NoopObserver) OnToolStart(context.Context, ai.ToolCall, Tool) error  { return nil }
+func (NoopObserver) OnToolEnd(context.Context, ToolStepResult, Tool) error { return nil }
 
 // CompositeObserver 按注册顺序组合多个 LoopObserver，实现日志、监控与业务轨迹的正交解耦。
 type CompositeObserver struct {
@@ -116,121 +112,8 @@ func (c *CompositeObserver) OnToolEnd(ctx context.Context, result ToolStepResult
 	return nil
 }
 
-// LoggingOption 配置通用 elog 观测器行为。
-type LoggingOption func(*LoggingObserver)
-
-// WithSlowThreshold 设置慢调用告警阈值（默认 2 秒）。
-func WithSlowThreshold(threshold time.Duration) LoggingOption {
-	return func(o *LoggingObserver) {
-		if threshold > 0 {
-			o.slowThreshold = threshold
-		}
-	}
-}
-
-// WithBaseFields 为每条观测日志附加固定上下文字段（如 conversation_id、message_id）。
-func WithBaseFields(fields ...elog.Field) LoggingOption {
-	return func(o *LoggingObserver) {
-		o.baseFields = append(o.baseFields, fields...)
-	}
-}
-
-// LoggingObserver 是基于 elog 的通用观测器，按执行结果与耗时自动分级输出 Debug / Warn 日志。
-type LoggingObserver struct {
-	NoopObserver
-	logger        *elog.Component
-	slowThreshold time.Duration
-	baseFields    []elog.Field
-}
-
-// NewLoggingObserver 创建通用日志观测器。
-func NewLoggingObserver(logger *elog.Component, opts ...LoggingOption) *LoggingObserver {
-	if logger == nil {
-		logger = elog.DefaultLogger.With(elog.FieldComponentName("ai.harness"))
-	}
-	obs := &LoggingObserver{
-		logger:        logger,
-		slowThreshold: defaultSlowStepThreshold,
-	}
-	for _, opt := range opts {
-		if opt != nil {
-			opt(obs)
-		}
-	}
-	return obs
-}
-
-func (o *LoggingObserver) OnModelEnd(_ context.Context, res ModelStepResult) error {
-	fields := o.buildFields(
-		elog.String("kind", "thinking"),
-		elog.Int("step", res.Step),
-		elog.String("model", res.Model),
-		elog.Int64("duration_ms", res.DurationMs),
-		elog.Int64("ttft_ms", res.TTFTMs),
-		elog.Int64("input_tokens", res.Usage.InputTokens),
-		elog.Int64("output_tokens", res.Usage.OutputTokens),
-	)
-	switch {
-	case res.Err != nil:
-		o.logger.Warn("AI 模型推理异常", append(fields, elog.FieldErr(res.Err))...)
-	case res.DurationMs >= o.slowThreshold.Milliseconds():
-		o.logger.Warn("AI 模型推理耗时较长", fields...)
-	default:
-		o.logger.Debug("AI 模型推理完成", fields...)
-	}
-	return nil
-}
-
-func (o *LoggingObserver) OnToolEnd(_ context.Context, res ToolStepResult, tool Tool) error {
-	kind := "tool"
-	if describer, ok := tool.(StepDescriber); ok {
-		if k, _ := describer.DescribeStep(res.Call.Arguments); k != "" {
-			kind = k
-		}
-	}
-
-	errMsg := extractToolErrorSummary(res)
-	status := "completed"
-	switch {
-	case res.Denied:
-		status = "denied"
-	case errMsg != "":
-		status = "failed"
-	}
-
-	fields := o.buildFields(
-		elog.String("kind", kind),
-		elog.String("tool", res.Call.Name),
-		elog.String("call_id", res.Call.ID),
-		elog.String("status", status),
-		elog.Int64("duration_ms", res.DurationMs),
-	)
-
-	switch {
-	case status != "completed":
-		if res.Err != nil {
-			fields = append(fields, elog.FieldErr(res.Err))
-		}
-		if errMsg != "" {
-			fields = append(fields, elog.String("reason", errMsg))
-		}
-		o.logger.Warn("AI 工具执行异常", fields...)
-	case res.DurationMs >= o.slowThreshold.Milliseconds():
-		o.logger.Warn("AI 工具执行耗时较长", fields...)
-	default:
-		o.logger.Debug("AI 工具执行完成", fields...)
-	}
-	return nil
-}
-
-func (o *LoggingObserver) buildFields(extra ...elog.Field) []elog.Field {
-	fields := make([]elog.Field, 0, len(o.baseFields)+len(extra))
-	fields = append(fields, o.baseFields...)
-	fields = append(fields, extra...)
-	return fields
-}
-
-func extractToolErrorSummary(res ToolStepResult) string {
+// ExtractToolErrorSummary 从工具执行结果中提取硬错误或 JSON 软错误摘要，供各观测插件复用。
+func ExtractToolErrorSummary(res ToolStepResult) string {
 	if res.Err != nil {
 		return res.Err.Error()
 	}

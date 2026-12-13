@@ -27,6 +27,16 @@ type Callbacks struct {
 	OnReasoningDelta func(delta string) error
 }
 
+// LoopOption 配置 AgentLoop 的扩展能力（如工具执行中间件）。
+type LoopOption func(*AgentLoop)
+
+// WithToolMiddlewares 为 AgentLoop 的工具调度器挂载洋葱模型中间件。
+func WithToolMiddlewares(mws ...ToolMiddleware) LoopOption {
+	return func(l *AgentLoop) {
+		l.toolMiddlewares = append(l.toolMiddlewares, mws...)
+	}
+}
+
 // SessionState 保存单次任务循环中的可变会话消息（供 ContextAssembler 与循环共享）。
 type SessionState struct {
 	Messages []ai.Message
@@ -55,29 +65,36 @@ type LoopResult struct {
 
 // AgentLoop 驱动“模型决策 — 工具执行 — 观察回填”控制循环。
 type AgentLoop struct {
-	provider  ai.Provider
-	assembler *ContextAssembler
-	registry  *ToolRegistry
-	scheduler *ToolScheduler
-	config    LoopConfig
+	provider        ai.Provider
+	assembler       *ContextAssembler
+	registry        *ToolRegistry
+	scheduler       *ToolScheduler
+	toolMiddlewares []ToolMiddleware
+	config          LoopConfig
 }
 
 // NewAgentLoop 创建控制循环实例。
 func NewAgentLoop(provider ai.Provider, assembler *ContextAssembler, registry *ToolRegistry,
-	hooks *HookChain, config LoopConfig) *AgentLoop {
+	hooks *HookChain, config LoopConfig, opts ...LoopOption) *AgentLoop {
 	if config.MaxSteps <= 0 {
 		config.MaxSteps = defaultMaxSteps
 	}
 	if config.MaxToolResultChars <= 0 {
 		config.MaxToolResultChars = defaultMaxToolResultChars
 	}
-	return &AgentLoop{
+	loop := &AgentLoop{
 		provider:  provider,
 		assembler: assembler,
 		registry:  registry,
-		scheduler: NewToolScheduler(registry, hooks),
 		config:    config,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(loop)
+		}
+	}
+	loop.scheduler = NewToolScheduler(registry, hooks, WithSchedulerMiddlewares(loop.toolMiddlewares...))
+	return loop
 }
 
 // Run 执行控制循环直到模型给出最终答复、触发 ReturnDirectly 工具或达到步数/取消边界。

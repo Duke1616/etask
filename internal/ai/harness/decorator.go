@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -113,104 +112,7 @@ func (s *observedStream) finish(err error) {
 	})
 }
 
-// WrapTool 使用观测器装饰单个 harness.Tool，无侵入地统计执行耗时与结果状态。
-func WrapTool(inner Tool, observers ...LoopObserver) Tool {
-	obs := NewCompositeObserver(observers...)
-	if inner == nil || len(obs.observers) == 0 {
-		return inner
-	}
-	return &observedTool{
-		Tool:     inner,
-		observer: obs,
-	}
-}
-
-// WrapRegistry 返回一个新 ToolRegistry，其中的所有工具均已自动套上观测装饰器。
-func WrapRegistry(registry *ToolRegistry, observers ...LoopObserver) *ToolRegistry {
-	obs := NewCompositeObserver(observers...)
-	if registry == nil || len(obs.observers) == 0 {
-		return registry
-	}
-	registry.mu.RLock()
-	defer registry.mu.RUnlock()
-	wrapped := NewToolRegistry()
-	for _, name := range registry.order {
-		wrapped.Register(&observedTool{
-			Tool:     registry.tools[name],
-			observer: obs,
-		})
-	}
-	return wrapped
-}
-
-type observedTool struct {
-	Tool     // 匿名内嵌接口，元信息与只读/并发属性自动透传
-	observer LoopObserver
-	seq      atomic.Int64
-}
-
-func (t *observedTool) DescribeStep(arguments string) (string, string) {
-	if describer, ok := t.Tool.(StepDescriber); ok {
-		return describer.DescribeStep(arguments)
-	}
-	return "tool", "正在执行工具：" + t.Name()
-}
-
-func (t *observedTool) Execute(ctx context.Context, arguments string) (string, error) {
-	call := ai.ToolCall{
-		ID:        fmt.Sprintf("%s-%d", t.Name(), t.seq.Add(1)),
-		Name:      t.Name(),
-		Arguments: arguments,
-	}
-	if err := t.observer.OnToolStart(ctx, call, t.Tool); err != nil {
-		return "", ErrFatalTool{Err: err}
-	}
-
-	startedAt := time.Now()
-	output, err := t.Tool.Execute(ctx, arguments)
-	_ = t.observer.OnToolEnd(ctx, ToolStepResult{
-		Call:       call,
-		Output:     output,
-		DurationMs: time.Since(startedAt).Milliseconds(),
-		Err:        err,
-	}, t.Tool)
-	return output, err
-}
-
-// WrapHook 使用观测器装饰 PreExecuteHook，当工具被拒绝拦截时自动记录 denied 观测事件。
-func WrapHook(inner PreExecuteHook, observers ...LoopObserver) PreExecuteHook {
-	obs := NewCompositeObserver(observers...)
-	if inner == nil || len(obs.observers) == 0 {
-		return inner
-	}
-	return &observedHook{
-		PreExecuteHook: inner,
-		observer:       obs,
-	}
-}
-
-type observedHook struct {
-	PreExecuteHook
-	observer LoopObserver
-}
-
-func (h *observedHook) BeforeExecute(ctx context.Context, call ai.ToolCall, tool Tool) Decision {
-	decision := h.PreExecuteHook.BeforeExecute(ctx, call, tool)
-	if !decision.Allowed {
-		_ = h.observer.OnToolStart(ctx, call, tool)
-		_ = h.observer.OnToolEnd(ctx, ToolStepResult{
-			Call:   call,
-			Output: decision.Reason,
-			Denied: true,
-		}, tool)
-	}
-	return decision
-}
-
 var (
-	_ ai.Provider    = (*observedProvider)(nil)
-	_ ai.Stream      = (*observedStream)(nil)
-	_ Tool           = (*observedTool)(nil)
-	_ StepDescriber  = (*observedTool)(nil)
-	_ PreExecuteHook = (*observedHook)(nil)
+	_ ai.Provider = (*observedProvider)(nil)
+	_ ai.Stream   = (*observedStream)(nil)
 )

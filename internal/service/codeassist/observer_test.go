@@ -8,6 +8,7 @@ import (
 
 	"github.com/Duke1616/etask/internal/ai"
 	"github.com/Duke1616/etask/internal/ai/harness"
+	harnesslog "github.com/Duke1616/etask/internal/ai/harness/observer/logging"
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/service/codeassist/tools"
 	"github.com/stretchr/testify/assert"
@@ -122,13 +123,14 @@ func TestHarnessObserversAndStepRecorder(t *testing.T) {
 		return append(messages, session.Messages...)
 	}))
 
-	observers := harness.NewCompositeObserver(harness.NewLoggingObserver(nil), recorder)
+	observers := harness.NewCompositeObserver(harnesslog.NewObserver(nil), recorder)
 	loop := harness.NewAgentLoop(
 		harness.WrapProvider(provider, observers),
 		assembler,
-		harness.WrapRegistry(registry, observers),
-		harness.NewHookChain(harness.WrapHook(denyByNameHook{denyTool: tools.ProposeChangeSetName}, observers)),
+		registry,
+		harness.NewHookChain(denyByNameHook{denyTool: tools.ProposeChangeSetName}),
 		harness.LoopConfig{MaxSteps: 4},
+		harness.WithToolMiddlewares(harness.ObserverMiddleware(observers)),
 	)
 
 	res, err := loop.Run(context.Background(), session, harness.Callbacks{})
