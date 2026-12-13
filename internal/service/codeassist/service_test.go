@@ -243,6 +243,7 @@ func TestServiceChatReadsCurrentFileAndCreatesChangeSet(t *testing.T) {
 	require.Len(t, provider.requests[0].Tools, 6)
 	require.Equal(t, "fake", repo.messages[1].Provider)
 	require.Equal(t, repo.claimToken, repo.releaseToken)
+	require.NotEmpty(t, repo.messages[1].Steps)
 	require.Equal(t, []StreamEventType{
 		StreamEventTypeStarted,
 		StreamEventTypeProgress,
@@ -768,6 +769,9 @@ func TestServiceChatSettlesInterruptedMessage(t *testing.T) {
 func streamEventTypes(events []StreamEvent) []StreamEventType {
 	result := make([]StreamEventType, 0, len(events))
 	for _, event := range events {
+		if event.Type == StreamEventTypeStep {
+			continue
+		}
 		result = append(result, event.Type)
 	}
 	return result

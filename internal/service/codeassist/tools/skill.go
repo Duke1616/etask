@@ -5,14 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-
-	"github.com/Duke1616/etask/internal/ai/harness"
 )
 
 // ReadSkillTool 按需加载技能手册完整正文（渐进式披露）。
 type ReadSkillTool struct {
 	Find SkillFinderFunc
-	Emit ProgressEmitter
 }
 
 func (t *ReadSkillTool) Name() string { return ReadSkillName }
@@ -35,6 +32,17 @@ func (t *ReadSkillTool) IsReadOnly() bool        { return true }
 func (t *ReadSkillTool) IsConcurrencySafe() bool { return true }
 func (t *ReadSkillTool) ReturnDirectly() bool    { return false }
 
+// DescribeStep 实现 harness.StepDescriber，声明技能加载的步骤分类与人类可读标题。
+func (t *ReadSkillTool) DescribeStep(arguments string) (string, string) {
+	var args struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal([]byte(arguments), &args) == nil && strings.TrimSpace(args.Name) != "" {
+		return "skill", "正在加载技能：" + strings.TrimSpace(args.Name)
+	}
+	return "skill", "正在加载技能手册"
+}
+
 func (t *ReadSkillTool) Execute(_ context.Context, arguments string) (string, error) {
 	var args struct {
 		Name string `json:"name"`
@@ -46,9 +54,6 @@ func (t *ReadSkillTool) Execute(_ context.Context, arguments string) (string, er
 	content, ok := t.Find(name)
 	if !ok {
 		return fmt.Sprintf(`{"error":"unknown skill: %s"}`, name), nil
-	}
-	if err := t.Emit("正在加载技能：" + name); err != nil {
-		return "", harness.ErrFatalTool{Err: err}
 	}
 	return content, nil
 }

@@ -161,7 +161,7 @@ func (h *Handler) writeStreamEvent(ctx *ginx.Context, event codeassistSvc.Stream
 		errorMessage = publicStreamError(event.Err)
 	}
 	ctx.SSEvent(string(event.Type), StreamEventVO{
-		MessageID: event.MessageID, Text: event.Text,
+		MessageID: event.MessageID, Text: event.Text, Step: toMessageStepVO(event.Step),
 		InputTokens: event.Usage.InputTokens, OutputTokens: event.Usage.OutputTokens,
 		Error: errorMessage,
 	})

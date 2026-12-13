@@ -21,7 +21,6 @@ type SearchWorkspaceTool struct {
 	LoadFile   FileLoaderFunc
 	IsSafePath func(path string) bool
 	IsSafeBody func(content string) bool
-	Emit       ProgressEmitter
 }
 
 func (t *SearchWorkspaceTool) Name() string { return SearchWorkspaceName }
@@ -42,6 +41,17 @@ func (t *SearchWorkspaceTool) IsReadOnly() bool        { return true }
 func (t *SearchWorkspaceTool) IsConcurrencySafe() bool { return true }
 func (t *SearchWorkspaceTool) ReturnDirectly() bool    { return false }
 
+// DescribeStep 实现 harness.StepDescriber，提供工作区检索的中文进度描述。
+func (t *SearchWorkspaceTool) DescribeStep(arguments string) (string, string) {
+	var args struct {
+		Query string `json:"query"`
+	}
+	if json.Unmarshal([]byte(arguments), &args) == nil && strings.TrimSpace(args.Query) != "" {
+		return "tool", "正在检索：" + strings.TrimSpace(args.Query)
+	}
+	return "tool", "正在检索工作区"
+}
+
 func (t *SearchWorkspaceTool) Execute(ctx context.Context, arguments string) (string, error) {
 	var args struct {
 		Query      string `json:"query"`
@@ -51,10 +61,6 @@ func (t *SearchWorkspaceTool) Execute(ctx context.Context, arguments string) (st
 		return `{"error":"invalid search query"}`, nil
 	}
 	query := strings.TrimSpace(args.Query)
-	if err := t.Emit("正在检索：" + query); err != nil {
-		return "", harness.ErrFatalTool{Err: err}
-	}
-
 	needle := strings.ToLower(query)
 	type matchItem struct {
 		Path  string          `json:"path"`

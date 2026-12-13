@@ -96,7 +96,8 @@ func (g *GORMCodeAssistDAO) CompleteMessage(ctx context.Context, message AIMessa
 			"content": message.Content, "status": domain.AIMessageStatusCompleted,
 			"provider": message.Provider, "model": message.Model,
 			"input_tokens": message.InputTokens, "output_tokens": message.OutputTokens,
-			"latency_millis": message.LatencyMillis, "utime": time.Now().UnixMilli(),
+			"latency_millis": message.LatencyMillis, "steps": message.Steps,
+			"utime": time.Now().UnixMilli(),
 		})
 	if result.Error != nil {
 		return result.Error
@@ -114,7 +115,8 @@ func (g *GORMCodeAssistDAO) FailMessage(ctx context.Context, message AIMessage, 
 		Updates(map[string]any{
 			"content": message.Content, "status": status, "error_message": errorMessage,
 			"input_tokens": message.InputTokens, "output_tokens": message.OutputTokens,
-			"latency_millis": message.LatencyMillis, "utime": time.Now().UnixMilli(),
+			"latency_millis": message.LatencyMillis, "steps": message.Steps,
+			"utime": time.Now().UnixMilli(),
 		}).Error
 }
 

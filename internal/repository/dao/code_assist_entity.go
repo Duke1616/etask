@@ -32,10 +32,11 @@ type AIMessage struct {
 	Model          string `gorm:"column:model;type:varchar(128);not null;default:'';comment:'模型名称'"`
 	ProfileID      string `gorm:"column:profile_id;type:varchar(64);not null;default:'';comment:'协作配置标识'"`
 	ProfileVersion string `gorm:"column:profile_version;type:varchar(32);not null;default:'';comment:'协作配置版本'"`
-	InputTokens    int64  `gorm:"column:input_tokens;type:bigint;not null;default:0;comment:'输入Token数'"`
-	OutputTokens   int64  `gorm:"column:output_tokens;type:bigint;not null;default:0;comment:'输出Token数'"`
-	LatencyMillis  int64  `gorm:"column:latency_millis;type:bigint;not null;default:0;comment:'响应耗时毫秒'"`
-	ErrorMessage   string `gorm:"column:error_message;type:text;not null;comment:'失败原因'"`
+	InputTokens    int64                                  `gorm:"column:input_tokens;type:bigint;not null;default:0;comment:'输入Token数'"`
+	OutputTokens   int64                                  `gorm:"column:output_tokens;type:bigint;not null;default:0;comment:'输出Token数'"`
+	LatencyMillis  int64                                  `gorm:"column:latency_millis;type:bigint;not null;default:0;comment:'响应耗时毫秒'"`
+	Steps          sqlx.JSONColumn[[]domain.AIMessageStep] `gorm:"column:steps;type:json;comment:'执行步骤轨迹'"`
+	ErrorMessage   string                                 `gorm:"column:error_message;type:text;not null;comment:'失败原因'"`
 	CTime          int64  `gorm:"column:ctime;type:bigint;not null;comment:'创建时间'"`
 	UTime          int64  `gorm:"column:utime;type:bigint;not null;comment:'更新时间'"`
 }

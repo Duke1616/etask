@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Duke1616/etask/internal/ai/harness"
 	"github.com/samber/lo"
 )
 
@@ -16,9 +15,8 @@ type todoItem struct {
 	Status  string `json:"status"`
 }
 
-// TodoWriteTool 维护当前多步任务的内存执行清单并向前端推送进度。
+// TodoWriteTool 维护当前多步任务的内存执行清单。
 type TodoWriteTool struct {
-	Emit  ProgressEmitter
 	items []todoItem
 }
 
@@ -54,6 +52,26 @@ func (t *TodoWriteTool) IsReadOnly() bool        { return true }
 func (t *TodoWriteTool) IsConcurrencySafe() bool { return false }
 func (t *TodoWriteTool) ReturnDirectly() bool    { return false }
 
+// DescribeStep 实现 harness.StepDescriber，提供多步任务进度的中文摘要。
+func (t *TodoWriteTool) DescribeStep(arguments string) (string, string) {
+	var args struct {
+		Todos []todoItem `json:"todos"`
+	}
+	if json.Unmarshal([]byte(arguments), &args) != nil || len(args.Todos) == 0 {
+		return "tool", "正在更新任务进度"
+	}
+	doneCount := lo.CountBy(args.Todos, func(item todoItem) bool {
+		return item.Status == "completed"
+	})
+	title := fmt.Sprintf("任务进度 (%d/%d)", doneCount, len(args.Todos))
+	if active, ok := lo.Find(args.Todos, func(item todoItem) bool {
+		return item.Status == "in_progress" && strings.TrimSpace(item.Content) != ""
+	}); ok {
+		title += "：" + strings.TrimSpace(active.Content)
+	}
+	return "tool", title
+}
+
 func (t *TodoWriteTool) Execute(_ context.Context, arguments string) (string, error) {
 	var args struct {
 		Todos []todoItem `json:"todos"`
@@ -66,15 +84,5 @@ func (t *TodoWriteTool) Execute(_ context.Context, arguments string) (string, er
 	doneCount := lo.CountBy(t.items, func(item todoItem) bool {
 		return item.Status == "completed"
 	})
-	activeItem, hasActive := lo.Find(t.items, func(item todoItem) bool {
-		return item.Status == "in_progress" && strings.TrimSpace(item.Content) != ""
-	})
-	progressMsg := fmt.Sprintf("任务进度 (%d/%d)", doneCount, len(t.items))
-	if hasActive {
-		progressMsg += "：" + strings.TrimSpace(activeItem.Content)
-	}
-	if err := t.Emit(progressMsg); err != nil {
-		return "", harness.ErrFatalTool{Err: err}
-	}
 	return fmt.Sprintf("已更新任务清单（已完成 %d/%d）。", doneCount, len(t.items)), nil
 }

@@ -12,7 +12,6 @@ import (
 // ReadWorkspaceFilesTool 负责并发或分批读取工作区文本文件。
 type ReadWorkspaceFilesTool struct {
 	Read FileReaderFunc
-	Emit ProgressEmitter
 }
 
 func (t *ReadWorkspaceFilesTool) Name() string { return ReadWorkspaceFilesName }
@@ -35,10 +34,24 @@ func (t *ReadWorkspaceFilesTool) IsReadOnly() bool        { return true }
 func (t *ReadWorkspaceFilesTool) IsConcurrencySafe() bool { return true }
 func (t *ReadWorkspaceFilesTool) ReturnDirectly() bool    { return false }
 
-func (t *ReadWorkspaceFilesTool) Execute(ctx context.Context, arguments string) (string, error) {
-	if err := t.Emit(formatReadProgress(arguments)); err != nil {
-		return "", harness.ErrFatalTool{Err: err}
+// DescribeStep 实现 harness.StepDescriber，提供文件读取的中文进度描述。
+func (t *ReadWorkspaceFilesTool) DescribeStep(arguments string) (string, string) {
+	var args struct {
+		Paths []string `json:"paths"`
 	}
+	if json.Unmarshal([]byte(arguments), &args) != nil || len(args.Paths) == 0 {
+		return "tool", "正在读取相关项目文件"
+	}
+	if len(args.Paths) == 1 {
+		return "tool", "正在读取：" + args.Paths[0]
+	}
+	if len(args.Paths) == 2 {
+		return "tool", "正在读取：" + args.Paths[0] + ", " + args.Paths[1]
+	}
+	return "tool", fmt.Sprintf("正在读取：%s 等 %d 个文件", args.Paths[0], len(args.Paths))
+}
+
+func (t *ReadWorkspaceFilesTool) Execute(ctx context.Context, arguments string) (string, error) {
 	result, err := t.Read(ctx, arguments)
 	if err == nil {
 		return string(result), nil
@@ -52,20 +65,4 @@ func (t *ReadWorkspaceFilesTool) Execute(ctx context.Context, arguments string) 
 		return "", harness.ErrFatalTool{Err: fmt.Errorf("encode workspace tool error: %w", encodeErr)}
 	}
 	return string(encoded), nil
-}
-
-func formatReadProgress(arguments string) string {
-	var args struct {
-		Paths []string `json:"paths"`
-	}
-	if err := json.Unmarshal([]byte(arguments), &args); err != nil || len(args.Paths) == 0 {
-		return "正在读取相关项目文件"
-	}
-	if len(args.Paths) == 1 {
-		return "正在读取：" + args.Paths[0]
-	}
-	if len(args.Paths) == 2 {
-		return "正在读取：" + args.Paths[0] + ", " + args.Paths[1]
-	}
-	return fmt.Sprintf("正在读取：%s 等 %d 个文件", args.Paths[0], len(args.Paths))
 }

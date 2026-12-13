@@ -25,9 +25,6 @@ type RecoverableError struct {
 func (e *RecoverableError) Error() string { return e.Err.Error() }
 func (e *RecoverableError) Unwrap() error { return e.Err }
 
-// ProgressEmitter 向外层流式通道发送进度文本。
-type ProgressEmitter func(text string) error
-
 // FileReaderFunc 读取工作区文件并返回编码后的 JSON 结果。
 type FileReaderFunc func(ctx context.Context, arguments string) (json.RawMessage, error)
 

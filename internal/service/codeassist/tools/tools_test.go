@@ -27,7 +27,6 @@ func TestSearchWorkspaceTool_DeterministicOrderAndLineHits(t *testing.T) {
 			}
 			return "nothing\n", nil
 		},
-		Emit: func(string) error { return nil },
 	}
 
 	raw, err := tool.Execute(context.Background(), `{"query":"target","search_body":true}`)
@@ -79,8 +78,7 @@ func TestValidateCodeTool(t *testing.T) {
 					{Severity: domain.AIDiagnosticSeverityWarning, Code: "W001", Message: "minor style"},
 				}
 			},
-			Emit: func(string) error { return nil },
-		}
+			}
 		raw, err := tool.Execute(context.Background(), `{"files":[{"path":"ok.py","code":"print(1)"}]}`)
 		require.NoError(t, err)
 		assert.Contains(t, raw, `"passed":true`)
@@ -94,8 +92,7 @@ func TestValidateCodeTool(t *testing.T) {
 					{Severity: domain.AIDiagnosticSeverityError, Code: "SYNTAX", Message: "invalid syntax"},
 				}
 			},
-			Emit: func(string) error { return nil },
-		}
+			}
 		raw, err := tool.Execute(context.Background(), `{"files":[{"path":"bad.py","code":"def ("}]}`)
 		require.NoError(t, err)
 		assert.Contains(t, raw, `"passed":false`)
@@ -109,7 +106,6 @@ func TestReadWorkspaceFilesTool_RecoverableError(t *testing.T) {
 		Read: func(_ context.Context, _ string) (json.RawMessage, error) {
 			return nil, &RecoverableError{Err: errors.New("file not found: missing.py")}
 		},
-		Emit: func(string) error { return nil },
 	}
 
 	raw, err := tool.Execute(context.Background(), `{"paths":["missing.py"]}`)

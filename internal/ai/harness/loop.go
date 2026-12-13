@@ -21,12 +21,10 @@ type LoopConfig struct {
 	UserKey            string
 }
 
-// Callbacks 接收 AgentLoop 执行过程中的实时流式事件。
+// Callbacks 接收 AgentLoop 执行过程中的实时文本与推理流式输出。
 type Callbacks struct {
 	OnTextDelta      func(delta string) error
 	OnReasoningDelta func(delta string) error
-	OnToolStart      func(call ai.ToolCall) error
-	OnToolResult     func(result ToolResult) error
 }
 
 // SessionState 保存单次任务循环中的可变会话消息（供 ContextAssembler 与循环共享）。
@@ -122,15 +120,7 @@ func (l *AgentLoop) Run(ctx context.Context, session *SessionState, cb Callbacks
 			}, nil
 		}
 
-		// 4) 若在返回 tool_calls 后被取消，仍交给 ToolScheduler 填充 cancelled 结果以维持历史协议合法。
-		for _, call := range assistantMsg.ToolCalls {
-			if cb.OnToolStart != nil {
-				if err := cb.OnToolStart(call); err != nil {
-					return LoopResult{Usage: totalUsage}, err
-				}
-			}
-		}
-
+		// 4) 调度执行工具调用。
 		results := l.scheduler.Execute(ctx, assistantMsg.ToolCalls)
 		var directOutput string
 		returnDirectly := false
@@ -141,11 +131,6 @@ func (l *AgentLoop) Run(ctx context.Context, session *SessionState, cb Callbacks
 			bounded := TruncateToolResult(res.Output, l.config.MaxToolResultChars)
 			session.AppendToolResult(res.Call, bounded)
 
-			if cb.OnToolResult != nil {
-				if err := cb.OnToolResult(res); err != nil {
-					return LoopResult{Usage: totalUsage}, err
-				}
-			}
 			if res.ReturnDirectly && !res.Denied && !res.Cancelled {
 				returnDirectly = true
 				directOutput = res.Output
@@ -183,8 +168,8 @@ func (l *AgentLoop) prepareMessages(ctx context.Context) []ai.Message {
 	})
 }
 
-func (l *AgentLoop) streamOneStep(ctx context.Context, messages []ai.Message, tools []ai.Tool,
-	cb Callbacks) (ai.Message, ai.Usage, error) {
+func (l *AgentLoop) streamOneStep(ctx context.Context, messages []ai.Message,
+	tools []ai.Tool, cb Callbacks) (ai.Message, ai.Usage, error) {
 	stream, err := l.provider.Stream(ctx, ai.Request{
 		Messages: messages,
 		Tools:    tools,

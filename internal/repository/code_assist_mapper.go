@@ -30,7 +30,8 @@ func toAIMessageEntity(source domain.AIMessage) dao.AIMessage {
 		Provider: source.Provider, Model: source.Model,
 		ProfileID: source.ProfileID, ProfileVersion: source.ProfileVersion,
 		InputTokens: source.InputTokens, OutputTokens: source.OutputTokens,
-		LatencyMillis: source.LatencyMillis, ErrorMessage: source.ErrorMessage,
+		LatencyMillis: source.LatencyMillis, Steps: messageStepsColumn(source.Steps),
+		ErrorMessage: source.ErrorMessage,
 		CTime: source.CTime, UTime: source.UTime,
 	}
 }
@@ -42,7 +43,8 @@ func toAIMessageDomain(source dao.AIMessage) domain.AIMessage {
 		Status: domain.AIMessageStatus(source.Status), Provider: source.Provider, Model: source.Model,
 		ProfileID: source.ProfileID, ProfileVersion: source.ProfileVersion,
 		InputTokens: source.InputTokens, OutputTokens: source.OutputTokens,
-		LatencyMillis: source.LatencyMillis, ErrorMessage: source.ErrorMessage,
+		LatencyMillis: source.LatencyMillis, Steps: source.Steps.Val,
+		ErrorMessage: source.ErrorMessage,
 		CTime: source.CTime, UTime: source.UTime,
 	}
 }
@@ -69,4 +71,11 @@ func toAIChangeSetDomain(source dao.AIChangeSet) domain.AIChangeSet {
 
 func changeItemsColumn(items []domain.AIChangeItem) sqlx.JSONColumn[[]domain.AIChangeItem] {
 	return sqlx.JSONColumn[[]domain.AIChangeItem]{Val: items, Valid: true}
+}
+
+func messageStepsColumn(steps []domain.AIMessageStep) sqlx.JSONColumn[[]domain.AIMessageStep] {
+	if len(steps) == 0 {
+		return sqlx.JSONColumn[[]domain.AIMessageStep]{}
+	}
+	return sqlx.JSONColumn[[]domain.AIMessageStep]{Val: steps, Valid: true}
 }

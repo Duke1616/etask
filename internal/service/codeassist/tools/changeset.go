@@ -11,7 +11,6 @@ import (
 // ProposeChangeSetTool 生成可审阅的多文件变更集（含语法门禁自修复反馈）。
 type ProposeChangeSetTool struct {
 	Create ChangeSetCreatorFunc
-	Emit   ProgressEmitter
 }
 
 func (t *ProposeChangeSetTool) Name() string { return ProposeChangeSetName }
@@ -62,10 +61,12 @@ func (t *ProposeChangeSetTool) IsReadOnly() bool        { return false }
 func (t *ProposeChangeSetTool) IsConcurrencySafe() bool { return false }
 func (t *ProposeChangeSetTool) ReturnDirectly() bool    { return true }
 
+// DescribeStep 实现 harness.StepDescriber，提供候选变更生成的中文进度描述。
+func (t *ProposeChangeSetTool) DescribeStep(_ string) (string, string) {
+	return "tool", "正在校验多文件变更"
+}
+
 func (t *ProposeChangeSetTool) Execute(ctx context.Context, arguments string) (string, error) {
-	if err := t.Emit("正在校验多文件变更"); err != nil {
-		return "", harness.ErrFatalTool{Err: err}
-	}
 	summary, err := t.Create(ctx, arguments)
 	if err != nil {
 		// 可恢复的校验/路径错误（如语法错误）作为普通 error 返回，触发模型在下一轮自我修复，

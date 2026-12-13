@@ -29,6 +29,7 @@ const (
 	StreamEventTypeStarted   StreamEventType = "message.started"
 	StreamEventTypeDelta     StreamEventType = "message.delta"
 	StreamEventTypeProgress  StreamEventType = "message.progress"
+	StreamEventTypeStep      StreamEventType = "message.step"
 	StreamEventTypeCompleted StreamEventType = "message.completed"
 	StreamEventTypeFailed    StreamEventType = "message.failed"
 )
@@ -38,6 +39,7 @@ type StreamEvent struct {
 	Type      StreamEventType
 	MessageID int64
 	Text      string
+	Step      *domain.AIMessageStep
 	Usage     ai.Usage
 	Err       error
 }

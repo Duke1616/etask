@@ -16,6 +16,7 @@ import (
 	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/internal/service/codeassist/tools"
 	"github.com/google/uuid"
+	"github.com/gotomicro/ego/core/elog"
 )
 
 const (
@@ -55,6 +56,7 @@ func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit E
 	}
 
 	safeEmit := newThreadSafeEmitter(emit)
+	recorder := newStepRecorder(assistantMessage.ID, safeEmit)
 	result, err := s.runWorkspaceAgent(ctx, agentRunInput{
 		conversation: conversation,
 		messageID:    assistantMessage.ID,
@@ -62,6 +64,7 @@ func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit E
 		history:      history,
 		userContent:  trimmedContent,
 		snapshot:     snapshot,
+		recorder:     recorder,
 		onTextDelta: func(delta string) error {
 			content.WriteString(delta)
 			return safeEmit(StreamEvent{
@@ -70,6 +73,7 @@ func (s *service) Chat(ctx context.Context, request domain.AIChatRequest, emit E
 		},
 		emit: safeEmit,
 	})
+	assistantMessage.Steps = recorder.snapshot()
 	if err != nil {
 		return s.failMessage(ctx, assistantMessage, content.String(), startedAt, emit, err)
 	}
@@ -187,17 +191,13 @@ type agentRunInput struct {
 	history      []domain.AIMessage
 	userContent  string
 	snapshot     workspaceSnapshot
+	recorder     *stepRecorder
 	onTextDelta  func(string) error
 	emit         EventEmitter
 }
 
 func (s *service) buildToolRegistry(input agentRunInput) *harness.ToolRegistry {
 	budget := &workspaceReadBudget{files: make(map[string]int)}
-	emitProgress := func(text string) error {
-		return input.emit(StreamEvent{
-			Type: StreamEventTypeProgress, MessageID: input.messageID, Text: text,
-		})
-	}
 	wrapToolErr := func(err error) error {
 		var toolErr *workspaceToolError
 		if errors.As(err, &toolErr) {
@@ -208,7 +208,6 @@ func (s *service) buildToolRegistry(input agentRunInput) *harness.ToolRegistry {
 
 	registry := harness.NewToolRegistry(
 		&tools.ReadWorkspaceFilesTool{
-			Emit: emitProgress,
 			Read: func(ctx context.Context, arguments string) (json.RawMessage, error) {
 				res, err := s.readWorkspaceFiles(ctx, input.conversation.ProjectID, input.snapshot, arguments, budget)
 				return res, wrapToolErr(err)
@@ -218,30 +217,26 @@ func (s *service) buildToolRegistry(input agentRunInput) *harness.ToolRegistry {
 			IndexNodes: indexWorkspaceNodes(input.snapshot.workspaceTree),
 			IsSafePath: func(p string) bool { return !sensitiveWorkspacePath(p) },
 			IsSafeBody: func(c string) bool { return !containsSensitiveWorkspaceContent(c) },
-			Emit:       emitProgress,
 			LoadFile: func(ctx context.Context, node domain.WorkspaceNode) (string, error) {
 				fc, err := s.loadWorkspaceFile(ctx, input.conversation.ProjectID, input.snapshot, node)
 				return fc.Content, err
 			},
 		},
 		&tools.ValidateCodeTool{
-			Emit: emitProgress,
 			Validate: func(ctx context.Context, path, code string) []domain.AIDiagnostic {
 				return validateCandidate(ctx, workspaceFileLanguage(path), code)
 			},
 		},
 		&tools.ReadSkillTool{
-			Emit: emitProgress,
 			Find: func(name string) (string, bool) {
 				sk, ok := findSkill(name)
 				return sk.Content, ok
 			},
 		},
-		&tools.TodoWriteTool{Emit: emitProgress},
+		&tools.TodoWriteTool{},
 	)
 	if input.snapshot.projectWritable && input.profile.AllowsChanges {
 		registry.Register(&tools.ProposeChangeSetTool{
-			Emit: emitProgress,
 			Create: func(ctx context.Context, arguments string) (string, error) {
 				cs, err := s.createWorkspaceChangeSet(ctx, input.conversation, input.messageID, input.snapshot, arguments)
 				if err != nil {
@@ -258,19 +253,28 @@ func (s *service) runWorkspaceAgent(ctx context.Context, input agentRunInput) (h
 	agentCtx, cancel := context.WithTimeout(ctx, workspaceAgentMaxDuration)
 	defer cancel()
 
-	registry := s.buildToolRegistry(input)
+	loggingObs := harness.NewLoggingObserver(
+		elog.DefaultLogger.With(elog.FieldComponentName("service.codeassist")),
+		harness.WithBaseFields(
+			elog.Int64("conversation_id", input.conversation.ID),
+			elog.Int64("message_id", input.messageID),
+		),
+	)
+	observers := harness.NewCompositeObserver(loggingObs, input.recorder)
 
-	hooks := harness.NewHookChain(writableChangeSetHook{
+	provider := harness.WrapProvider(s.provider, observers)
+	registry := harness.WrapRegistry(s.buildToolRegistry(input), observers)
+	hooks := harness.NewHookChain(harness.WrapHook(writableChangeSetHook{
 		projectWritable: input.snapshot.projectWritable,
 		allowsChanges:   input.profile.AllowsChanges,
-	})
+	}, observers))
 
 	session := &harness.SessionState{
 		Messages: []ai.Message{{Role: ai.RoleUser, Content: input.userContent}},
 	}
 	assembler := newContextAssembler(input.profile, input.snapshot, input.history, session)
 
-	loop := harness.NewAgentLoop(s.provider, assembler, registry, hooks, harness.LoopConfig{
+	loop := harness.NewAgentLoop(provider, assembler, registry, hooks, harness.LoopConfig{
 		MaxSteps:          workspaceAgentMaxTurns,
 		ContextTokenLimit: workspaceContextTokenLimit,
 		EnableAutoCompact: true,

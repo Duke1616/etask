@@ -3,8 +3,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
-	"github.com/Duke1616/etask/internal/ai/harness"
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/samber/lo"
 )
@@ -12,7 +12,6 @@ import (
 // ValidateCodeTool 对草稿代码执行语法与契约静态检查。
 type ValidateCodeTool struct {
 	Validate CodeValidatorFunc
-	Emit     ProgressEmitter
 }
 
 func (t *ValidateCodeTool) Name() string { return ValidateCodeName }
@@ -43,6 +42,17 @@ func (t *ValidateCodeTool) IsReadOnly() bool        { return true }
 func (t *ValidateCodeTool) IsConcurrencySafe() bool { return true }
 func (t *ValidateCodeTool) ReturnDirectly() bool    { return false }
 
+// DescribeStep 实现 harness.StepDescriber，提供代码校验的中文进度描述。
+func (t *ValidateCodeTool) DescribeStep(arguments string) (string, string) {
+	var args struct {
+		Files []json.RawMessage `json:"files"`
+	}
+	if json.Unmarshal([]byte(arguments), &args) == nil && len(args.Files) > 0 {
+		return "tool", fmt.Sprintf("正在校验代码语法（%d 个文件）", len(args.Files))
+	}
+	return "tool", "正在校验代码语法"
+}
+
 func (t *ValidateCodeTool) Execute(ctx context.Context, arguments string) (string, error) {
 	var args struct {
 		Files []struct {
@@ -53,10 +63,6 @@ func (t *ValidateCodeTool) Execute(ctx context.Context, arguments string) (strin
 	if err := json.Unmarshal([]byte(arguments), &args); err != nil || len(args.Files) == 0 {
 		return `{"error":"invalid validate_code arguments"}`, nil
 	}
-	if err := t.Emit("正在校验代码语法"); err != nil {
-		return "", harness.ErrFatalTool{Err: err}
-	}
-
 	type fileDiag struct {
 		Path        string                `json:"path"`
 		Passed      bool                  `json:"passed"`

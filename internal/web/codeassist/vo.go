@@ -29,17 +29,29 @@ type ConversationDetailReq struct {
 	ConversationID int64 `json:"conversation_id"`
 }
 
+// MessageStepVO 表示前端展示的单步执行轨迹（模型思考、Skill 加载或工具调用）。
+type MessageStepVO struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Title      string `json:"title"`
+	Status     string `json:"status"`
+	DurationMs int64  `json:"duration_ms"`
+	Summary    string `json:"summary,omitempty"`
+}
+
 // MessageVO 是前端使用的 AI 消息。
 type MessageVO struct {
-	ID            int64  `json:"id"`
-	Role          string `json:"role"`
-	Content       string `json:"content"`
-	Status        string `json:"status"`
-	InputTokens   int64  `json:"input_tokens"`
-	OutputTokens  int64  `json:"output_tokens"`
-	LatencyMillis int64  `json:"latency_millis"`
-	ErrorMessage  string `json:"error_message"`
-	CTime         int64  `json:"ctime"`
+	ID            int64           `json:"id"`
+	Role          string          `json:"role"`
+	Content       string          `json:"content"`
+	Status        string          `json:"status"`
+	InputTokens   int64           `json:"input_tokens"`
+	OutputTokens  int64           `json:"output_tokens"`
+	LatencyMillis int64           `json:"latency_millis"`
+	Steps         []MessageStepVO `json:"steps,omitempty"`
+	ErrorMessage  string          `json:"error_message"`
+	CTime         int64           `json:"ctime"`
 }
 
 // ChatContextReq 描述编辑器附带的当前代码上下文。
@@ -59,11 +71,12 @@ type ChatReq struct {
 
 // StreamEventVO 是 SSE 返回的 AI 对话事件。
 type StreamEventVO struct {
-	MessageID    int64  `json:"message_id,omitempty"`
-	Text         string `json:"text,omitempty"`
-	InputTokens  int64  `json:"input_tokens,omitempty"`
-	OutputTokens int64  `json:"output_tokens,omitempty"`
-	Error        string `json:"error,omitempty"`
+	MessageID    int64          `json:"message_id,omitempty"`
+	Text         string         `json:"text,omitempty"`
+	Step         *MessageStepVO `json:"step,omitempty"`
+	InputTokens  int64          `json:"input_tokens,omitempty"`
+	OutputTokens int64          `json:"output_tokens,omitempty"`
+	Error        string         `json:"error,omitempty"`
 }
 
 // ApplyChangeSetReq 应用候选变更。

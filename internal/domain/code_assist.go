@@ -91,6 +91,36 @@ func (c *AIConversation) ValidateCreate() error {
 	return nil
 }
 
+// AIMessageStepKind 表示 AI 执行轨迹步骤类型。
+type AIMessageStepKind string
+
+const (
+	AIMessageStepKindThinking AIMessageStepKind = "thinking"
+	AIMessageStepKindSkill    AIMessageStepKind = "skill"
+	AIMessageStepKindTool     AIMessageStepKind = "tool"
+)
+
+// AIMessageStepStatus 表示 AI 执行轨迹步骤状态。
+type AIMessageStepStatus string
+
+const (
+	AIMessageStepStatusRunning   AIMessageStepStatus = "running"
+	AIMessageStepStatusCompleted AIMessageStepStatus = "completed"
+	AIMessageStepStatusFailed    AIMessageStepStatus = "failed"
+	AIMessageStepStatusDenied    AIMessageStepStatus = "denied"
+)
+
+// AIMessageStep 记录单次对话中模型推理、技能加载或工具调用的耗时与结果摘要。
+type AIMessageStep struct {
+	ID         string              `json:"id"`
+	Kind       AIMessageStepKind   `json:"kind"`
+	Name       string              `json:"name"`
+	Title      string              `json:"title"`
+	Status     AIMessageStepStatus `json:"status"`
+	DurationMs int64               `json:"duration_ms"`
+	Summary    string              `json:"summary,omitempty"`
+}
+
 // AIMessage 是会话中的一条用户或模型消息。
 type AIMessage struct {
 	ID             int64
@@ -106,6 +136,7 @@ type AIMessage struct {
 	InputTokens    int64
 	OutputTokens   int64
 	LatencyMillis  int64
+	Steps          []AIMessageStep
 	ErrorMessage   string
 	CTime          int64
 	UTime          int64
