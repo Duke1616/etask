@@ -48,7 +48,7 @@ func (t *readWorkspaceFilesTool) ReturnDirectly() bool    { return false }
 
 func (t *readWorkspaceFilesTool) Execute(ctx context.Context, arguments string) (string, error) {
 	if err := t.emit(StreamEvent{
-		Type: StreamEventTypeProgress, MessageID: t.messageID, Text: "正在读取相关项目文件",
+		Type: StreamEventTypeProgress, MessageID: t.messageID, Text: formatReadProgress(arguments),
 	}); err != nil {
 		return "", harness.ErrFatalTool{Err: err}
 	}
@@ -149,6 +149,22 @@ func (t *searchWorkspaceTool) Execute(ctx context.Context, arguments string) (st
 		return "", harness.ErrFatalTool{Err: err}
 	}
 	return string(encoded), nil
+}
+
+func formatReadProgress(arguments string) string {
+	var args struct {
+		Paths []string `json:"paths"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &args); err != nil || len(args.Paths) == 0 {
+		return "正在读取相关项目文件"
+	}
+	if len(args.Paths) == 1 {
+		return "正在读取：" + args.Paths[0]
+	}
+	if len(args.Paths) == 2 {
+		return "正在读取：" + args.Paths[0] + ", " + args.Paths[1]
+	}
+	return fmt.Sprintf("正在读取：%s 等 %d 个文件", args.Paths[0], len(args.Paths))
 }
 
 func findMatchingLines(content, lowerNeedle string, maxHits int) []searchLineHit {
