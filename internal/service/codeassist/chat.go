@@ -2,6 +2,8 @@ package codeassist
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -12,6 +14,7 @@ import (
 	"github.com/Duke1616/etask/internal/ai/harness"
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
+	"github.com/Duke1616/etask/internal/service/codeassist/tools"
 	"github.com/google/uuid"
 )
 
@@ -188,29 +191,74 @@ type agentRunInput struct {
 	emit         EventEmitter
 }
 
+func (s *service) buildToolRegistry(input agentRunInput) *harness.ToolRegistry {
+	budget := &workspaceReadBudget{files: make(map[string]int)}
+	emitProgress := func(text string) error {
+		return input.emit(StreamEvent{
+			Type: StreamEventTypeProgress, MessageID: input.messageID, Text: text,
+		})
+	}
+	wrapToolErr := func(err error) error {
+		var toolErr *workspaceToolError
+		if errors.As(err, &toolErr) {
+			return &tools.RecoverableError{Err: toolErr}
+		}
+		return err
+	}
+
+	registry := harness.NewToolRegistry(
+		&tools.ReadWorkspaceFilesTool{
+			Emit: emitProgress,
+			Read: func(ctx context.Context, arguments string) (json.RawMessage, error) {
+				res, err := s.readWorkspaceFiles(ctx, input.conversation.ProjectID, input.snapshot, arguments, budget)
+				return res, wrapToolErr(err)
+			},
+		},
+		&tools.SearchWorkspaceTool{
+			IndexNodes: indexWorkspaceNodes(input.snapshot.workspaceTree),
+			IsSafePath: func(p string) bool { return !sensitiveWorkspacePath(p) },
+			IsSafeBody: func(c string) bool { return !containsSensitiveWorkspaceContent(c) },
+			Emit:       emitProgress,
+			LoadFile: func(ctx context.Context, node domain.WorkspaceNode) (string, error) {
+				fc, err := s.loadWorkspaceFile(ctx, input.conversation.ProjectID, input.snapshot, node)
+				return fc.Content, err
+			},
+		},
+		&tools.ValidateCodeTool{
+			Emit: emitProgress,
+			Validate: func(ctx context.Context, path, code string) []domain.AIDiagnostic {
+				return validateCandidate(ctx, workspaceFileLanguage(path), code)
+			},
+		},
+		&tools.ReadSkillTool{
+			Emit: emitProgress,
+			Find: func(name string) (string, bool) {
+				sk, ok := findSkill(name)
+				return sk.Content, ok
+			},
+		},
+		&tools.TodoWriteTool{Emit: emitProgress},
+	)
+	if input.snapshot.projectWritable && input.profile.AllowsChanges {
+		registry.Register(&tools.ProposeChangeSetTool{
+			Emit: emitProgress,
+			Create: func(ctx context.Context, arguments string) (string, error) {
+				cs, err := s.createWorkspaceChangeSet(ctx, input.conversation, input.messageID, input.snapshot, arguments)
+				if err != nil {
+					return "", wrapToolErr(err)
+				}
+				return cs.Summary, nil
+			},
+		})
+	}
+	return registry
+}
+
 func (s *service) runWorkspaceAgent(ctx context.Context, input agentRunInput) (harness.LoopResult, error) {
 	agentCtx, cancel := context.WithTimeout(ctx, workspaceAgentMaxDuration)
 	defer cancel()
 
-	budget := &workspaceReadBudget{files: make(map[string]int)}
-	registry := harness.NewToolRegistry(
-		&readWorkspaceFilesTool{
-			svc: s, projectID: input.conversation.ProjectID, messageID: input.messageID,
-			snapshot: input.snapshot, budget: budget, emit: input.emit,
-		},
-		&searchWorkspaceTool{
-			svc: s, projectID: input.conversation.ProjectID, messageID: input.messageID,
-			snapshot: input.snapshot, emit: input.emit,
-		},
-		&readSkillTool{messageID: input.messageID, emit: input.emit},
-		&todoWriteTool{messageID: input.messageID, emit: input.emit},
-	)
-	if input.snapshot.projectWritable && input.profile.AllowsChanges {
-		registry.Register(&proposeChangeSetTool{
-			svc: s, conversation: input.conversation, messageID: input.messageID,
-			snapshot: input.snapshot, emit: input.emit,
-		})
-	}
+	registry := s.buildToolRegistry(input)
 
 	hooks := harness.NewHookChain(writableChangeSetHook{
 		projectWritable: input.snapshot.projectWritable,

@@ -3,7 +3,6 @@ package codeassist
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"sort"
@@ -14,8 +13,6 @@ import (
 	"github.com/samber/lo"
 	"go.yaml.in/yaml/v3"
 )
-
-const readSkillToolName = "read_skill"
 
 //go:embed skills/*/SKILL.md
 var embeddedSkillsFS embed.FS
@@ -112,50 +109,6 @@ func buildSkillListingMessage() string {
 	}
 	sb.WriteString("\n使用要求：当任务明显匹配某个技能时，先调用 read_skill 读取完整手册再动手执行；不匹配时正常处理，不要强行套用。")
 	return sb.String()
-}
-
-type readSkillTool struct {
-	messageID int64
-	emit      EventEmitter
-}
-
-func (t *readSkillTool) Name() string { return readSkillToolName }
-func (t *readSkillTool) Description() string {
-	return "按技能名称读取完整的领域操作手册正文。在任务匹配可用技能清单时调用。"
-}
-func (t *readSkillTool) Parameters() map[string]any {
-	return map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"name": map[string]any{
-				"type":        "string",
-				"description": "可用技能清单中的技能名称（如 etask-script-migration）",
-			},
-		},
-		"required": []string{"name"}, "additionalProperties": false,
-	}
-}
-func (t *readSkillTool) IsReadOnly() bool        { return true }
-func (t *readSkillTool) IsConcurrencySafe() bool { return true }
-func (t *readSkillTool) ReturnDirectly() bool    { return false }
-
-func (t *readSkillTool) Execute(_ context.Context, arguments string) (string, error) {
-	var args struct {
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal([]byte(arguments), &args); err != nil || strings.TrimSpace(args.Name) == "" {
-		return `{"error":"invalid skill name"}`, nil
-	}
-	skill, ok := findSkill(args.Name)
-	if !ok {
-		return fmt.Sprintf(`{"error":"unknown skill: %s"}`, strings.TrimSpace(args.Name)), nil
-	}
-	if err := t.emit(StreamEvent{
-		Type: StreamEventTypeProgress, MessageID: t.messageID, Text: "正在加载技能：" + skill.Name,
-	}); err != nil {
-		return "", harness.ErrFatalTool{Err: err}
-	}
-	return skill.Content, nil
 }
 
 // newSkillStage 将极简技能清单注入系统上下文（位于固定指令之后、动态 Profile 之前）。

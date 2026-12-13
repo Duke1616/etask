@@ -66,19 +66,30 @@ func (s *service) createChangeSet(ctx context.Context, conversation domain.AICon
 		items = append(items, item)
 	}
 
-	status := domain.AIChangeSetStatusValidated
 	if hasErrors {
-		status = domain.AIChangeSetStatusDraft
+		return domain.AIChangeSet{}, workspaceToolErrorf("变更集存在语法错误，请修复后重新提交：%s", formatDiagnosticErrors(items))
 	}
 	changeSet := domain.AIChangeSet{
 		ConversationID: conversation.ID, MessageID: messageID, ProjectID: conversation.ProjectID,
 		BaseRevision: snapshot.project.SourceRevision, Summary: proposal.Summary,
-		Status: status, Items: items,
+		Status: domain.AIChangeSetStatusValidated, Items: items,
 	}
 	if err := changeSet.Prepare(); err != nil {
 		return domain.AIChangeSet{}, err
 	}
 	return s.repo.CreateChangeSet(ctx, changeSet)
+}
+
+func formatDiagnosticErrors(items []domain.AIChangeItem) string {
+	var parts []string
+	for _, item := range items {
+		for _, d := range item.Diagnostics {
+			if d.Severity == domain.AIDiagnosticSeverityError {
+				parts = append(parts, fmt.Sprintf("%s [%s]: %s", item.Path, d.Code, d.Message))
+			}
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (s *service) buildChangeItem(ctx context.Context, change proposedFileChange,

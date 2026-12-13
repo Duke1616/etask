@@ -11,6 +11,7 @@ import (
 	"github.com/Duke1616/etask/internal/ai"
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/repository"
+	"github.com/Duke1616/etask/internal/service/codeassist/tools"
 	codebookSvc "github.com/Duke1616/etask/internal/service/codebook"
 	codebookmocks "github.com/Duke1616/etask/internal/service/codebook/mocks"
 	"github.com/stretchr/testify/require"
@@ -196,13 +197,13 @@ func TestServiceChatReadsCurrentFileAndCreatesChangeSet(t *testing.T) {
 	provider := &queuedProviderStub{turns: [][]ai.Event{
 		{
 			{Type: ai.EventTypeToolCall, ToolCall: &ai.ToolCall{
-				Name: readWorkspaceFilesToolName, Arguments: `{"paths":["task.py"]}`,
+				Name: tools.ReadWorkspaceFilesName, Arguments: `{"paths":["task.py"]}`,
 			}},
 			{Type: ai.EventTypeCompleted, Usage: ai.Usage{InputTokens: 10, OutputTokens: 2}},
 		},
 		{
 			{Type: ai.EventTypeToolCall, ToolCall: &ai.ToolCall{
-				Name:      proposeChangeSetToolName,
+				Name:      tools.ProposeChangeSetName,
 				Arguments: `{"summary":"升级运行协议","changes":[{"operation":"update","path":"task.py","content":"import json\nimport os\nwith open(os.environ['ETASK_ARGS_FILE']) as f:\n    print(json.load(f))\n"}]}`,
 			}},
 			{Type: ai.EventTypeCompleted, Usage: ai.Usage{InputTokens: 30, OutputTokens: 20}},
@@ -239,7 +240,7 @@ func TestServiceChatReadsCurrentFileAndCreatesChangeSet(t *testing.T) {
 	require.Equal(t, "task.py", repo.changeSet.Items[0].Path)
 	require.Equal(t, domain.AIChangeOperationUpdate, repo.changeSet.Items[0].Operation)
 	require.Len(t, provider.requests, 2)
-	require.Len(t, provider.requests[0].Tools, 5)
+	require.Len(t, provider.requests[0].Tools, 6)
 	require.Equal(t, "fake", repo.messages[1].Provider)
 	require.Equal(t, repo.claimToken, repo.releaseToken)
 	require.Equal(t, []StreamEventType{
@@ -278,14 +279,14 @@ func TestServiceChatRunsBoundedWorkspaceAgentAndCreatesChangeSet(t *testing.T) {
 	provider := &queuedProviderStub{turns: [][]ai.Event{
 		{
 			{Type: ai.EventTypeToolCall, ToolCall: &ai.ToolCall{
-				Name: readWorkspaceFilesToolName, Arguments: `{"paths":["site.yml"]}`,
+				Name: tools.ReadWorkspaceFilesName, Arguments: `{"paths":["site.yml"]}`,
 			}},
 			{Type: ai.EventTypeCompleted, Usage: ai.Usage{InputTokens: 10, OutputTokens: 2}},
 		},
 		{
 			{Type: ai.EventTypeTextDelta, Text: "已生成 nginx role。"},
 			{Type: ai.EventTypeToolCall, ToolCall: &ai.ToolCall{
-				Name: proposeChangeSetToolName,
+				Name: tools.ProposeChangeSetName,
 				Arguments: `{"summary":"新增 nginx role","changes":[` +
 					`{"operation":"update","path":"site.yml","content":"---\n- hosts: all\n  roles:\n    - common\n    - nginx\n"},` +
 					`{"operation":"create","path":"roles/nginx/tasks/main.yml","content":"---\n- name: Install nginx\n  ansible.builtin.package:\n    name: nginx\n    state: present\n"}]}`,
@@ -307,7 +308,7 @@ func TestServiceChatRunsBoundedWorkspaceAgentAndCreatesChangeSet(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, provider.requests, 2)
-	require.Len(t, provider.requests[0].Tools, 5)
+	require.Len(t, provider.requests[0].Tools, 6)
 	require.Contains(t, provider.requests[0].Messages[2].Content, "保持现有项目结构和业务行为")
 	lastReq := provider.requests[1]
 	require.Contains(t, lastReq.Messages[len(lastReq.Messages)-1].Content, `"content":"---\n- hosts: all`)
@@ -576,11 +577,12 @@ func TestServiceChatReviewProfileOnlyExposesReadTool(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, provider.requests, 1)
-	require.Len(t, provider.requests[0].Tools, 4)
-	require.Equal(t, readWorkspaceFilesToolName, provider.requests[0].Tools[0].Name)
-	require.Equal(t, searchWorkspaceToolName, provider.requests[0].Tools[1].Name)
-	require.Equal(t, readSkillToolName, provider.requests[0].Tools[2].Name)
-	require.Equal(t, todoWriteToolName, provider.requests[0].Tools[3].Name)
+	require.Len(t, provider.requests[0].Tools, 5)
+	require.Equal(t, tools.ReadWorkspaceFilesName, provider.requests[0].Tools[0].Name)
+	require.Equal(t, tools.SearchWorkspaceName, provider.requests[0].Tools[1].Name)
+	require.Equal(t, tools.ValidateCodeName, provider.requests[0].Tools[2].Name)
+	require.Equal(t, tools.ReadSkillName, provider.requests[0].Tools[3].Name)
+	require.Equal(t, tools.TodoWriteName, provider.requests[0].Tools[4].Name)
 	require.Contains(t, provider.requests[0].Messages[2].Content, "禁止生成候选变更")
 	require.Zero(t, repo.changeSet.ID)
 	require.Equal(t, reviewProfileID, repo.messages[0].ProfileID)
@@ -607,8 +609,69 @@ func TestServiceChatReadonlyProjectDoesNotExposeChangeTool(t *testing.T) {
 	}, func(StreamEvent) error { return nil })
 
 	require.NoError(t, err)
-	require.Len(t, provider.requests[0].Tools, 4)
+	require.Len(t, provider.requests[0].Tools, 5)
 	require.Contains(t, provider.requests[0].Messages[2].Content, "当前项目只读")
+}
+
+func TestServiceChatSelfRepairsSyntaxError(t *testing.T) {
+	controller := gomock.NewController(t)
+	codebooks := codebookmocks.NewMockService(controller)
+	baseCode := "print('hello')\n"
+	baseHash := hashContent(baseCode)
+	repo := &codeAssistRepositoryStub{conversation: domain.AIConversation{
+		ID: 1, UserID: 2, ProjectID: 3, Status: domain.AIConversationStatusActive,
+	}}
+	codebooks.EXPECT().GetProjectByID(gomock.Any(), int64(3)).Return(domain.CodebookProject{
+		ID: 3, SourceRevision: 7,
+	}, nil)
+	codebooks.EXPECT().GetByID(gomock.Any(), int64(10)).Times(2).Return(domain.Codebook{
+		ID: 10, ProjectID: 3, Name: "task.py", Kind: domain.CodebookKindFile,
+		Code: baseCode, StorageType: domain.CodebookContentInline, CurrentVersionID: 20,
+	}, nil)
+	codebooks.EXPECT().GetVersionByID(gomock.Any(), int64(20)).Times(2).
+		Return(domain.CodebookVersion{ID: 20, NodeID: 10, Hash: baseHash}, nil)
+
+	workspace := workspaceTreeStub{nodes: []domain.WorkspaceNode{{
+		Name: "project", Kind: domain.CodebookKindDirectory,
+		Layer: domain.WorkspaceLayerProject, Children: []domain.WorkspaceNode{{
+			Name: "task.py", RuntimePath: "task.py", SourceID: 10,
+			ProjectID: 3, Kind: domain.CodebookKindFile, Layer: domain.WorkspaceLayerProject,
+		}},
+	}}}
+	// 第1轮模型提交了含语法错误的 Python 代码，被门禁拦截并回填错误；第2轮自动修复后通过。
+	provider := &queuedProviderStub{turns: [][]ai.Event{
+		{
+			{Type: ai.EventTypeToolCall, ToolCall: &ai.ToolCall{
+				ID:   "call_bad",
+				Name: tools.ProposeChangeSetName,
+				Arguments: `{"summary":"修复输出","changes":[{"operation":"update","path":"task.py","source_path":"task.py","content":"def broken(:\n"}]}`,
+			}},
+			{Type: ai.EventTypeCompleted, Usage: ai.Usage{InputTokens: 10, OutputTokens: 5}},
+		},
+		{
+			{Type: ai.EventTypeToolCall, ToolCall: &ai.ToolCall{
+				ID:   "call_good",
+				Name: tools.ProposeChangeSetName,
+				Arguments: `{"summary":"修复输出","changes":[{"operation":"update","path":"task.py","source_path":"task.py","content":"print('fixed')\n"}]}`,
+			}},
+			{Type: ai.EventTypeCompleted, Usage: ai.Usage{InputTokens: 20, OutputTokens: 5}},
+		},
+	}}
+
+	service := NewService(repo, codebooks, workspace, nil, provider)
+	ctx := ctxutil.WithUserID(ctxutil.WithTenantID(t.Context(), 1), 2)
+	err := service.Chat(ctx, domain.AIChatRequest{
+		ConversationID: 1, Content: "修复 task.py",
+	}, func(StreamEvent) error { return nil })
+
+	require.NoError(t, err)
+	require.Len(t, provider.requests, 2)
+	lastMsg := provider.requests[1].Messages[len(provider.requests[1].Messages)-1]
+	require.Equal(t, ai.RoleTool, lastMsg.Role)
+	require.Contains(t, lastMsg.Content, "SYNTAX_ERROR")
+	require.Equal(t, int64(41), repo.changeSet.ID)
+	require.Equal(t, domain.AIChangeSetStatusValidated, repo.changeSet.Status)
+	require.Equal(t, "print('fixed')\n", repo.changeSet.Items[0].Code)
 }
 
 func TestServiceChatRejectsEmptyCompletedResponse(t *testing.T) {
