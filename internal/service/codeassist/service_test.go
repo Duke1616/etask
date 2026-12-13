@@ -239,7 +239,7 @@ func TestServiceChatReadsCurrentFileAndCreatesChangeSet(t *testing.T) {
 	require.Equal(t, "task.py", repo.changeSet.Items[0].Path)
 	require.Equal(t, domain.AIChangeOperationUpdate, repo.changeSet.Items[0].Operation)
 	require.Len(t, provider.requests, 2)
-	require.Len(t, provider.requests[0].Tools, 2)
+	require.Len(t, provider.requests[0].Tools, 3)
 	require.Equal(t, "fake", repo.messages[1].Provider)
 	require.Equal(t, repo.claimToken, repo.releaseToken)
 	require.Equal(t, []StreamEventType{
@@ -298,7 +298,7 @@ func TestServiceChatRunsBoundedWorkspaceAgentAndCreatesChangeSet(t *testing.T) {
 	events := make([]StreamEvent, 0)
 
 	err := service.Chat(ctx, domain.AIChatRequest{
-		ConversationID: 1, ProfileID: ansibleProfileID,
+		ConversationID: 1, ProfileID: defaultProfileID,
 		Content: "增加一个 nginx role，并接入 site playbook",
 	}, func(event StreamEvent) error {
 		events = append(events, event)
@@ -307,9 +307,10 @@ func TestServiceChatRunsBoundedWorkspaceAgentAndCreatesChangeSet(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, provider.requests, 2)
-	require.Len(t, provider.requests[0].Tools, 2)
-	require.Contains(t, provider.requests[0].Instructions, "按照 Ansible 项目规范")
-	require.Contains(t, provider.requests[1].Input, `"content":"---\n- hosts: all`)
+	require.Len(t, provider.requests[0].Tools, 3)
+	require.Contains(t, provider.requests[0].Messages[1].Content, "保持现有项目结构和业务行为")
+	lastReq := provider.requests[1]
+	require.Contains(t, lastReq.Messages[len(lastReq.Messages)-1].Content, `"content":"---\n- hosts: all`)
 	require.Equal(t, int64(41), repo.changeSet.ID)
 	require.Equal(t, int64(7), repo.changeSet.BaseRevision)
 	require.Equal(t, domain.AIChangeSetStatusValidated, repo.changeSet.Status)
@@ -321,8 +322,8 @@ func TestServiceChatRunsBoundedWorkspaceAgentAndCreatesChangeSet(t *testing.T) {
 	require.Equal(t, ai.Usage{InputTokens: 40, OutputTokens: 22},
 		events[len(events)-1].Usage)
 	require.Equal(t, []StreamEventType{
-		StreamEventTypeStarted, StreamEventTypeProgress, StreamEventTypeProgress,
-		StreamEventTypeDelta, StreamEventTypeCompleted,
+		StreamEventTypeStarted, StreamEventTypeProgress, StreamEventTypeDelta,
+		StreamEventTypeProgress, StreamEventTypeDelta, StreamEventTypeCompleted,
 	}, streamEventTypes(events))
 }
 
@@ -575,9 +576,10 @@ func TestServiceChatReviewProfileOnlyExposesReadTool(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, provider.requests, 1)
-	require.Len(t, provider.requests[0].Tools, 1)
+	require.Len(t, provider.requests[0].Tools, 2)
 	require.Equal(t, readWorkspaceFilesToolName, provider.requests[0].Tools[0].Name)
-	require.Contains(t, provider.requests[0].Instructions, "禁止生成候选变更")
+	require.Equal(t, searchWorkspaceToolName, provider.requests[0].Tools[1].Name)
+	require.Contains(t, provider.requests[0].Messages[1].Content, "禁止生成候选变更")
 	require.Zero(t, repo.changeSet.ID)
 	require.Equal(t, reviewProfileID, repo.messages[0].ProfileID)
 }
@@ -603,8 +605,8 @@ func TestServiceChatReadonlyProjectDoesNotExposeChangeTool(t *testing.T) {
 	}, func(StreamEvent) error { return nil })
 
 	require.NoError(t, err)
-	require.Len(t, provider.requests[0].Tools, 1)
-	require.Contains(t, provider.requests[0].Instructions, "当前项目只读")
+	require.Len(t, provider.requests[0].Tools, 2)
+	require.Contains(t, provider.requests[0].Messages[1].Content, "当前项目只读")
 }
 
 func TestServiceChatRejectsEmptyCompletedResponse(t *testing.T) {

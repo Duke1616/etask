@@ -13,9 +13,8 @@ func TestResolveProfile(t *testing.T) {
 		allowsChanges bool
 	}{
 		{id: "", wantID: defaultProfileID, allowsChanges: true},
+		{id: defaultProfileID, wantID: defaultProfileID, allowsChanges: true},
 		{id: reviewProfileID, wantID: reviewProfileID},
-		{id: migrationProfileID, wantID: migrationProfileID, allowsChanges: true},
-		{id: ansibleProfileID, wantID: ansibleProfileID, allowsChanges: true},
 	}
 	for _, testCase := range testCases {
 		profile, err := resolveProfile(testCase.id)

@@ -8,9 +8,41 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/Duke1616/etask/internal/domain"
 )
+
+const (
+	workspaceAgentMaxFiles     = 30
+	workspaceAgentMaxReadBytes = 512 * 1024
+)
+
+type workspaceReadBudget struct {
+	mu    sync.Mutex
+	files map[string]int
+	bytes int
+}
+
+func (b *workspaceReadBudget) reserve(key string, size int) (int, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.files == nil {
+		b.files = make(map[string]int)
+	}
+	if prev, exists := b.files[key]; exists {
+		return prev, true
+	}
+	if len(b.files) >= workspaceAgentMaxFiles {
+		return 0, false
+	}
+	if b.bytes+size > workspaceAgentMaxReadBytes {
+		return 0, false
+	}
+	b.files[key] = size
+	b.bytes += size
+	return size, true
+}
 
 type readWorkspaceFilesArguments struct {
 	Paths []string `json:"paths"`
@@ -72,15 +104,8 @@ func (s *service) readWorkspaceFiles(ctx context.Context, projectID int64,
 			return nil, workspaceToolErrorf("workspace file contains credential material and is not available to AI: %s",
 				filePath)
 		}
-		if _, exists = budget.files[key]; !exists {
-			if len(budget.files) >= workspaceAgentMaxFiles {
-				return nil, workspaceToolErrorf("workspace agent exceeded the file read limit")
-			}
-			if budget.bytes+len(content.Content) > workspaceAgentMaxReadBytes {
-				return nil, workspaceToolErrorf("workspace agent exceeded the content read limit")
-			}
-			budget.files[key] = len(content.Content)
-			budget.bytes += len(content.Content)
+		if _, exists = budget.reserve(key, len(content.Content)); !exists {
+			return nil, workspaceToolErrorf("workspace agent exceeded the file or content read limit")
 		}
 		result = append(result, content)
 	}

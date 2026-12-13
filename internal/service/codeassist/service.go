@@ -2,20 +2,24 @@ package codeassist
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/etask/internal/ai"
 	"github.com/Duke1616/etask/internal/domain"
+	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/internal/repository"
-	codeassistagent "github.com/Duke1616/etask/internal/service/codeassist/agent"
 	codebookSvc "github.com/Duke1616/etask/internal/service/codebook"
 )
 
 const (
-	maxUserMessageLength = 16 * 1024
-	maxEditorCodeLength  = 256 * 1024
-	messageHistoryLimit  = 20
-	messageSettleTimeout = 10 * time.Second
+	maxUserMessageLength   = 16 * 1024
+	maxEditorCodeLength    = 256 * 1024
+	messageHistoryLimit    = 20
+	messageDetailLimit     = 200
+	conversationListLimit  = 50
+	messageSettleTimeout   = 10 * time.Second
 )
 
 // StreamEventType 表示发送给前端的 AI 对话事件类型。
@@ -57,43 +61,81 @@ type Service interface {
 }
 
 type service struct {
-	repo           repository.CodeAssistRepository
-	codebooks      codebookSvc.Service
-	workspace      codebookSvc.WorkspaceService
-	files          codebookSvc.ProjectFileService
-	provider       ai.Provider
-	workspaceAgent codeassistagent.Runner
-}
-
-// Option 配置 CodeAssist Harness 的可替换组件。
-type Option func(*service)
-
-// WithWorkspaceAgent 替换默认的 Eino 工作区 Agent，主要用于扩展和测试。
-func WithWorkspaceAgent(agent codeassistagent.Runner) Option {
-	return func(s *service) {
-		if agent != nil {
-			s.workspaceAgent = agent
-		}
-	}
+	repo      repository.CodeAssistRepository
+	codebooks codebookSvc.Service
+	workspace codebookSvc.WorkspaceService
+	files     codebookSvc.ProjectFileService
+	provider  ai.Provider
 }
 
 // NewService 创建 AI 代码助手服务。
 func NewService(repo repository.CodeAssistRepository, codebooks codebookSvc.Service,
 	workspace codebookSvc.WorkspaceService, files codebookSvc.ProjectFileService,
 	provider ai.Provider) Service {
-	return NewServiceWithOptions(repo, codebooks, workspace, files, provider)
+	return &service{
+		repo:      repo,
+		codebooks: codebooks,
+		workspace: workspace,
+		files:     files,
+		provider:  provider,
+	}
 }
 
-// NewServiceWithOptions 创建支持替换内部组件的 AI 代码助手服务。
-func NewServiceWithOptions(repo repository.CodeAssistRepository, codebooks codebookSvc.Service,
-	workspace codebookSvc.WorkspaceService, files codebookSvc.ProjectFileService, provider ai.Provider,
-	options ...Option) Service {
-	result := &service{
-		repo: repo, codebooks: codebooks, workspace: workspace, files: files, provider: provider,
+func (s *service) CreateConversation(ctx context.Context, projectID int64,
+	title string) (domain.AIConversation, error) {
+	if err := ai.EnsureAvailable(s.provider); err != nil {
+		return domain.AIConversation{}, err
 	}
-	result.workspaceAgent = codeassistagent.NewEinoRunner(provider)
-	for _, option := range options {
-		option(result)
+	if _, err := s.codebooks.GetProjectByID(ctx, projectID); err != nil {
+		return domain.AIConversation{}, err
 	}
-	return result
+	conversation := domain.AIConversation{
+		UserID:    ctxutil.GetUserID(ctx).Int64(),
+		ProjectID: projectID,
+		Title:     title,
+		Provider:  s.provider.Name(),
+		Model:     s.provider.Model(),
+		Status:    domain.AIConversationStatusActive,
+	}
+	if err := conversation.ValidateCreate(); err != nil {
+		return domain.AIConversation{}, err
+	}
+	return s.repo.CreateConversation(ctx, conversation)
+}
+
+func (s *service) ListConversations(ctx context.Context, projectID int64) ([]domain.AIConversation, error) {
+	if projectID <= 0 {
+		return nil, fmt.Errorf("%w: invalid AI conversation project", errs.ErrInvalidParameter)
+	}
+	if _, err := s.codebooks.GetProjectByID(ctx, projectID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListConversations(ctx, ctxutil.GetUserID(ctx).Int64(), projectID, conversationListLimit)
+}
+
+func (s *service) ConversationDetail(ctx context.Context,
+	conversationID int64) ([]domain.AIMessage, []domain.AIChangeSet, error) {
+	if _, err := s.userConversation(ctx, conversationID); err != nil {
+		return nil, nil, err
+	}
+	messages, err := s.repo.ListMessages(ctx, conversationID, messageDetailLimit)
+	if err != nil {
+		return nil, nil, err
+	}
+	changeSets, err := s.repo.ListChangeSets(ctx, conversationID)
+	return messages, changeSets, err
+}
+
+func (s *service) userConversation(ctx context.Context, id int64) (domain.AIConversation, error) {
+	if id <= 0 {
+		return domain.AIConversation{}, fmt.Errorf("%w: invalid AI conversation ID", errs.ErrInvalidParameter)
+	}
+	conversation, err := s.repo.GetConversationByID(ctx, id)
+	if err != nil {
+		return domain.AIConversation{}, err
+	}
+	if conversation.UserID != ctxutil.GetUserID(ctx).Int64() {
+		return domain.AIConversation{}, fmt.Errorf("AI conversation is not accessible")
+	}
+	return conversation, nil
 }

@@ -2,36 +2,45 @@ package ai
 
 import "context"
 
-// EventType 表示模型流中的事件类型。
-type EventType string
+// Role 表示对话消息角色。
+type Role string
 
 const (
-	EventTypeTextDelta       EventType = "TEXT_DELTA"
-	EventTypeToolCallStarted EventType = "TOOL_CALL_STARTED"
-	EventTypeToolCall        EventType = "TOOL_CALL"
-	EventTypeCompleted       EventType = "COMPLETED"
-	EventTypeFailed          EventType = "FAILED"
+	RoleSystem    Role = "system"
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+	RoleTool      Role = "tool"
 )
 
-// Tool 描述允许模型调用的受控工具。
-type Tool struct {
-	Name        string
-	Description string
-	Parameters  map[string]any
-}
-
-// Request 描述一次模型响应所需的业务无关输入。
-type Request struct {
-	Instructions string
-	Input        string
-	Tools        []Tool
-	UserKey      string
-}
-
-// ToolCall 表示模型生成的工具调用。
+// ToolCall 表示模型生成的一次工具调用。
 type ToolCall struct {
-	Name      string
-	Arguments string
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// Message 表示发送给模型或从模型返回的标准化多轮消息。
+type Message struct {
+	Role             Role       `json:"role"`
+	Content          string     `json:"content,omitempty"`
+	ReasoningContent string     `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	ToolName         string     `json:"tool_name,omitempty"`
+}
+
+// Tool 描述允许模型调用的受控工具定义。
+type Tool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
+}
+
+// Request 描述一次模型请求所需的标准化多轮上下文与可用工具。
+type Request struct {
+	Messages []Message
+	Tools    []Tool
+	UserKey  string
 }
 
 // Usage 记录一次模型响应消耗的 Token。
@@ -40,13 +49,26 @@ type Usage struct {
 	OutputTokens int64
 }
 
+// EventType 表示模型流中的事件类型。
+type EventType string
+
+const (
+	EventTypeTextDelta       EventType = "TEXT_DELTA"
+	EventTypeReasoningDelta  EventType = "REASONING_DELTA"
+	EventTypeToolCallStarted EventType = "TOOL_CALL_STARTED"
+	EventTypeToolCall        EventType = "TOOL_CALL"
+	EventTypeCompleted       EventType = "COMPLETED"
+	EventTypeFailed          EventType = "FAILED"
+)
+
 // Event 是模型供应商输出的统一流事件。
 type Event struct {
-	Type     EventType
-	Text     string
-	ToolCall *ToolCall
-	Usage    Usage
-	Err      error
+	Type      EventType
+	Text      string
+	Reasoning string
+	ToolCall  *ToolCall
+	Usage     Usage
+	Err       error
 }
 
 // Stream 是一次模型流式响应。
