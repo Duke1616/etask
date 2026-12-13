@@ -105,9 +105,9 @@ func buildSkillListingMessage() string {
 	sb.WriteString("以下技能手册按需加载（清单常驻，正文仅在匹配时读取）：\n")
 	for _, s := range builtinSkills {
 		if s.WhenToUse != "" {
-			fmt.Fprintf(&sb, "- **%s**: %s（适用场景：%s）\n", s.Name, s.Description, s.WhenToUse)
+			fmt.Fprintf(&sb, "- `%s`: %s — %s\n", s.Name, s.Description, s.WhenToUse)
 		} else {
-			fmt.Fprintf(&sb, "- **%s**: %s\n", s.Name, s.Description)
+			fmt.Fprintf(&sb, "- `%s`: %s\n", s.Name, s.Description)
 		}
 	}
 	sb.WriteString("\n使用要求：当任务明显匹配某个技能时，先调用 read_skill 读取完整手册再动手执行；不匹配时正常处理，不要强行套用。")
