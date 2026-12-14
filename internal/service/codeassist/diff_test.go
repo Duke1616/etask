@@ -3,6 +3,7 @@ package codeassist
 import (
 	"testing"
 
+	"github.com/Duke1616/etask/internal/service/codeassist/tools"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -19,11 +20,11 @@ func TestComputeLineDiff(t *testing.T) {
 	assert.Contains(t, diff, "+line5")
 }
 
-func TestSummarizeToolSuccess(t *testing.T) {
-	summary := summarizeToolSuccess("read_workspace_files", `{"files":[{"path":"demo.py","content":"a = 1\nb = 2\n"}]}`)
-	assert.Contains(t, summary, "demo.py（共 2 行）")
-	assert.Contains(t, summary, "1  a = 1")
+func TestToolResultSummarizers(t *testing.T) {
+	readSummary := (&tools.ReadWorkspaceFilesTool{}).SummarizeResult(`{"files":[{"path":"demo.py","content":"a = 1\nb = 2\n"}]}`)
+	assert.Contains(t, readSummary, "demo.py（共 2 行）")
+	assert.Contains(t, readSummary, "1  a = 1")
 
-	searchSummary := summarizeToolSuccess("search_workspace", `{"matches":[{"path":"a.py"},{"path":"b.py"}]}`)
+	searchSummary := (&tools.SearchWorkspaceTool{}).SummarizeResult(`{"matches":[{"path":"a.py"},{"path":"b.py"}]}`)
 	assert.Equal(t, "命中 2 个文件，首个：a.py", searchSummary)
 }

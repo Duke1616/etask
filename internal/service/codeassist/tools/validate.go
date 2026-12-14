@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/samber/lo"
@@ -92,4 +93,21 @@ func (t *ValidateCodeTool) Execute(ctx context.Context, arguments string) (strin
 		return "", err
 	}
 	return string(encoded), nil
+}
+
+// SummarizeResult 实现 harness.ResultSummarizer，提取静态校验通过状态。
+func (t *ValidateCodeTool) SummarizeResult(output string) string {
+	var payload struct {
+		Passed  bool `json:"passed"`
+		Results []struct {
+			Path string `json:"path"`
+		} `json:"results"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(output)), &payload) != nil {
+		return ""
+	}
+	if payload.Passed {
+		return fmt.Sprintf("语法校验通过（%d 个文件）", len(payload.Results))
+	}
+	return fmt.Sprintf("发现语法或契约问题（%d 个文件）", len(payload.Results))
 }

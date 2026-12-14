@@ -17,6 +17,26 @@ const (
 	defaultMicroStub          = "[较早的只读工具输出已折叠，如有需要可重新调用对应工具获取]"
 )
 
+// Compactor 定义上下文窗口压缩策略接口，支持按 Agent 场景替换或挂载观测装饰器。
+type Compactor interface {
+	Compact(ctx context.Context, messages []ai.Message) []ai.Message
+}
+
+// CompactorFunc 将函数适配为 Compactor。
+type CompactorFunc func(ctx context.Context, messages []ai.Message) []ai.Message
+
+// Compact 执行压缩函数。
+func (f CompactorFunc) Compact(ctx context.Context, messages []ai.Message) []ai.Message {
+	return f(ctx, messages)
+}
+
+// NewDefaultCompactor 创建基于四级渐进策略的默认上下文压缩器。
+func NewDefaultCompactor(opts CompactOptions) Compactor {
+	return CompactorFunc(func(ctx context.Context, messages []ai.Message) []ai.Message {
+		return Compact(ctx, messages, opts)
+	})
+}
+
 // CompactOptions 配置上下文窗口的渐进式压缩策略。
 type CompactOptions struct {
 	TokenLimit        int

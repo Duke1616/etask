@@ -74,3 +74,15 @@ func TestToolMiddlewareOnionOrderAndPanicRecovery(t *testing.T) {
 	assert.Equal(t, "call_panic_1", obs.ends[0].Call.ID)
 	assert.ErrorContains(t, obs.ends[0].Err, "panic: boom")
 }
+
+func TestWithCustomCompactor(t *testing.T) {
+	called := false
+	custom := CompactorFunc(func(_ context.Context, msgs []ai.Message) []ai.Message {
+		called = true
+		return msgs
+	})
+	loop := NewAgentLoop(nil, nil, NewToolRegistry(), nil, LoopConfig{ContextTokenLimit: 100}, WithCompactor(custom))
+	assert.NotNil(t, loop.compactor)
+	_ = loop.compactor.Compact(context.Background(), nil)
+	assert.True(t, called)
+}

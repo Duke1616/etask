@@ -37,6 +37,13 @@ func WithToolMiddlewares(mws ...ToolMiddleware) LoopOption {
 	}
 }
 
+// WithCompactor 为 AgentLoop 指定自定义上下文压缩策略。
+func WithCompactor(c Compactor) LoopOption {
+	return func(l *AgentLoop) {
+		l.compactor = c
+	}
+}
+
 // SessionState 保存单次任务循环中的可变会话消息（供 ContextAssembler 与循环共享）。
 type SessionState struct {
 	Messages []ai.Message
@@ -69,6 +76,7 @@ type AgentLoop struct {
 	assembler       *ContextAssembler
 	registry        *ToolRegistry
 	scheduler       *ToolScheduler
+	compactor       Compactor
 	toolMiddlewares []ToolMiddleware
 	config          LoopConfig
 }
@@ -92,6 +100,13 @@ func NewAgentLoop(provider ai.Provider, assembler *ContextAssembler, registry *T
 		if opt != nil {
 			opt(loop)
 		}
+	}
+	if loop.compactor == nil && config.ContextTokenLimit > 0 {
+		loop.compactor = NewDefaultCompactor(CompactOptions{
+			TokenLimit:        config.ContextTokenLimit,
+			EnableAutoCompact: config.EnableAutoCompact,
+			Provider:          provider,
+		})
 	}
 	loop.scheduler = NewToolScheduler(registry, hooks, WithSchedulerMiddlewares(loop.toolMiddlewares...))
 	return loop
@@ -175,14 +190,10 @@ func (l *AgentLoop) Run(ctx context.Context, session *SessionState, cb Callbacks
 
 func (l *AgentLoop) prepareMessages(ctx context.Context) []ai.Message {
 	messages := l.assembler.Assemble(ctx)
-	if l.config.ContextTokenLimit <= 0 {
-		return messages
+	if l.compactor != nil {
+		return l.compactor.Compact(ctx, messages)
 	}
-	return Compact(ctx, messages, CompactOptions{
-		TokenLimit:        l.config.ContextTokenLimit,
-		EnableAutoCompact: l.config.EnableAutoCompact,
-		Provider:          l.provider,
-	})
+	return messages
 }
 
 func (l *AgentLoop) streamOneStep(ctx context.Context, messages []ai.Message,

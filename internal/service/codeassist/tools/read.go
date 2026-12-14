@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Duke1616/etask/internal/ai/harness"
 )
@@ -65,4 +66,36 @@ func (t *ReadWorkspaceFilesTool) Execute(ctx context.Context, arguments string) 
 		return "", harness.ErrFatalTool{Err: fmt.Errorf("encode workspace tool error: %w", encodeErr)}
 	}
 	return string(encoded), nil
+}
+
+// SummarizeResult 实现 harness.ResultSummarizer，提取读取文件的行数与前 6 行代码预览。
+func (t *ReadWorkspaceFilesTool) SummarizeResult(output string) string {
+	var payload struct {
+		Files []struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		} `json:"files"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(output)), &payload) != nil || len(payload.Files) == 0 {
+		return ""
+	}
+	first := payload.Files[0]
+	normalized := strings.ReplaceAll(first.Content, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	limit := min(len(lines), 6)
+	var sb strings.Builder
+	for i := 0; i < limit; i++ {
+		fmt.Fprintf(&sb, "%d  %s\n", i+1, lines[i])
+	}
+	preview := strings.TrimRight(sb.String(), "\n")
+	if len(lines) > limit {
+		preview += fmt.Sprintf("\n...（共 %d 行）", len(lines))
+	}
+	if len(payload.Files) == 1 {
+		return fmt.Sprintf("%s（共 %d 行）\n%s", first.Path, len(lines), preview)
+	}
+	return fmt.Sprintf("共读取 %d 个文件（首个 %s 共 %d 行）\n%s", len(payload.Files), first.Path, len(lines), preview)
 }

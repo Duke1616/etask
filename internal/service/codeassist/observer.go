@@ -84,7 +84,7 @@ func (r *stepRecorder) OnToolStart(_ context.Context, call ai.ToolCall, tool har
 	return nil
 }
 
-func (r *stepRecorder) OnToolEnd(_ context.Context, res harness.ToolStepResult, _ harness.Tool) error {
+func (r *stepRecorder) OnToolEnd(_ context.Context, res harness.ToolStepResult, tool harness.Tool) error {
 	r.mu.Lock()
 	key := toolCallStepKey(res.Call)
 	stepID := r.toolSteps[key]
@@ -94,7 +94,7 @@ func (r *stepRecorder) OnToolEnd(_ context.Context, res harness.ToolStepResult, 
 		return nil
 	}
 
-	status, summary := classifyToolResultStatus(res)
+	status, summary := classifyToolResultStatus(res, tool)
 	r.finishStep(stepID, status, res.DurationMs, summary)
 	return nil
 }
@@ -195,7 +195,7 @@ func (r *stepRecorder) snapshot() []domain.AIMessageStep {
 	return out
 }
 
-func classifyToolResultStatus(res harness.ToolStepResult) (domain.AIMessageStepStatus, string) {
+func classifyToolResultStatus(res harness.ToolStepResult, tool harness.Tool) (domain.AIMessageStepStatus, string) {
 	if res.Denied {
 		return domain.AIMessageStepStatusDenied, truncateStepSummary(res.Output, 120)
 	}
@@ -209,79 +209,10 @@ func classifyToolResultStatus(res harness.ToolStepResult) (domain.AIMessageStepS
 		json.Unmarshal([]byte(res.Output), &errPayload) == nil && errPayload.Error != "" {
 		return domain.AIMessageStepStatusFailed, truncateStepSummary(errPayload.Error, 120)
 	}
-	return domain.AIMessageStepStatusCompleted, summarizeToolSuccess(res.Call.Name, res.Output)
-}
-
-func summarizeToolSuccess(toolName, output string) string {
-	trimmed := strings.TrimSpace(output)
-	if trimmed == "" {
-		return ""
+	if summarizer, ok := tool.(harness.ResultSummarizer); ok {
+		return domain.AIMessageStepStatusCompleted, truncateStepSummary(summarizer.SummarizeResult(res.Output), 420)
 	}
-	switch toolName {
-	case "read_workspace_files":
-		var payload struct {
-			Files []struct {
-				Path    string `json:"path"`
-				Content string `json:"content"`
-			} `json:"files"`
-		}
-		if json.Unmarshal([]byte(trimmed), &payload) == nil && len(payload.Files) > 0 {
-			first := payload.Files[0]
-			lines := splitNormalizedLines(first.Content)
-			preview := previewLines(lines, 6, 420)
-			if len(payload.Files) == 1 {
-				return fmt.Sprintf("%s（共 %d 行）\n%s", first.Path, len(lines), preview)
-			}
-			return fmt.Sprintf("共读取 %d 个文件（首个 %s 共 %d 行）\n%s", len(payload.Files), first.Path, len(lines), preview)
-		}
-	case "search_workspace":
-		var payload struct {
-			Matches []struct {
-				Path string `json:"path"`
-			} `json:"matches"`
-		}
-		if json.Unmarshal([]byte(trimmed), &payload) == nil {
-			if len(payload.Matches) == 0 {
-				return "未命中匹配文件"
-			}
-			return fmt.Sprintf("命中 %d 个文件，首个：%s", len(payload.Matches), payload.Matches[0].Path)
-		}
-	case "validate_code":
-		var payload struct {
-			Passed  bool `json:"passed"`
-			Results []struct {
-				Path        string                `json:"path"`
-				Diagnostics []domain.AIDiagnostic `json:"diagnostics"`
-			} `json:"results"`
-		}
-		if json.Unmarshal([]byte(trimmed), &payload) == nil {
-			if payload.Passed {
-				return fmt.Sprintf("语法校验通过（%d 个文件）", len(payload.Results))
-			}
-			return fmt.Sprintf("发现语法或契约问题（%d 个文件）", len(payload.Results))
-		}
-	case "read_skill":
-		return fmt.Sprintf("已加载规范手册（%d 字符）", len([]rune(trimmed)))
-	default:
-		return truncateStepSummary(trimmed, 240)
-	}
-	return ""
-}
-
-func previewLines(lines []string, maxLines, maxRunes int) string {
-	if len(lines) == 0 {
-		return ""
-	}
-	limit := min(len(lines), maxLines)
-	var sb strings.Builder
-	for i := 0; i < limit; i++ {
-		fmt.Fprintf(&sb, "%d  %s\n", i+1, lines[i])
-	}
-	out := strings.TrimRight(sb.String(), "\n")
-	if len(lines) > limit {
-		out += fmt.Sprintf("\n...（共 %d 行）", len(lines))
-	}
-	return truncateStepSummary(out, maxRunes)
+	return domain.AIMessageStepStatusCompleted, truncateStepSummary(res.Output, 240)
 }
 
 func truncateStepSummary(text string, maxRunes int) string {

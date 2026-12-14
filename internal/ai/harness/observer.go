@@ -15,6 +15,12 @@ type StepDescriber interface {
 	DescribeStep(arguments string) (kind string, title string)
 }
 
+// ResultSummarizer 是工具可选实现的能力接口（隐式接口），
+// 用于将工具原始输出提炼成适合前端展示与落库的简短预览，避免外层观测器耦合各工具私有输出结构。
+type ResultSummarizer interface {
+	SummarizeResult(output string) string
+}
+
 // ModelStepResult 表示单轮模型推理的耗时与消耗统计。
 type ModelStepResult struct {
 	Step       int

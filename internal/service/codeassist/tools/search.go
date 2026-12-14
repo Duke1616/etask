@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -103,6 +104,22 @@ func (t *SearchWorkspaceTool) Execute(ctx context.Context, arguments string) (st
 		return "", harness.ErrFatalTool{Err: err}
 	}
 	return string(encoded), nil
+}
+
+// SummarizeResult 实现 harness.ResultSummarizer，提取检索命中的文件数量与首个命中路径。
+func (t *SearchWorkspaceTool) SummarizeResult(output string) string {
+	var payload struct {
+		Matches []struct {
+			Path string `json:"path"`
+		} `json:"matches"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(output)), &payload) != nil {
+		return ""
+	}
+	if len(payload.Matches) == 0 {
+		return "未命中匹配文件"
+	}
+	return fmt.Sprintf("命中 %d 个文件，首个：%s", len(payload.Matches), payload.Matches[0].Path)
 }
 
 func findMatchingLines(content, lowerNeedle string, maxHits int) []searchLineHit {

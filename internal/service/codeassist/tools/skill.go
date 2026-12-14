@@ -57,3 +57,12 @@ func (t *ReadSkillTool) Execute(_ context.Context, arguments string) (string, er
 	}
 	return content, nil
 }
+
+// SummarizeResult 实现 harness.ResultSummarizer，提示已加载的规范手册字符数。
+func (t *ReadSkillTool) SummarizeResult(output string) string {
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		return ""
+	}
+	return fmt.Sprintf("已加载规范手册（%d 字符）", len([]rune(trimmed)))
+}
