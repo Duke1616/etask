@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	workspaceAgentMaxTurns     = 8
+	workspaceAgentMaxTurns     = 16
 	workspaceAgentMaxDuration  = 4 * time.Minute
 	workspaceContextTokenLimit = 96 * 1024
 )

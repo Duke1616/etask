@@ -131,9 +131,18 @@ func (l *AgentLoop) Run(ctx context.Context, session *SessionState, cb Callbacks
 
 		// 1) 组装上下文并按“便宜 → 昂贵、链式短路”投影到模型窗口。
 		messages := l.prepareMessages(ctx)
+		stepTools := toolDefs
+		if l.config.MaxSteps > 1 && step == l.config.MaxSteps-1 {
+			// 最后一轮禁止继续调用工具，引导模型基于已收集的信息给出完整结论，避免直接触顶报错。
+			stepTools = nil
+			messages = append(messages, ai.Message{
+				Role:    ai.RoleSystem,
+				Content: "已到达本轮最大工具调用步数限制，请停止调用任何工具，直接基于目前已知信息向用户给出完整、清晰的总结与结论。",
+			})
+		}
 
 		// 2) 流式请求模型，实时透传文本与推理增量。
-		assistantMsg, stepUsage, err := l.streamOneStep(ctx, messages, toolDefs, cb)
+		assistantMsg, stepUsage, err := l.streamOneStep(ctx, messages, stepTools, cb)
 		totalUsage.InputTokens += stepUsage.InputTokens
 		totalUsage.OutputTokens += stepUsage.OutputTokens
 		if err != nil {
