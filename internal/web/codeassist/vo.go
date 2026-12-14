@@ -101,6 +101,9 @@ type ChangeItemVO struct {
 	BaseHash         string         `json:"base_hash"`
 	Language         string         `json:"language"`
 	Code             string         `json:"code"`
+	AddedLines       int            `json:"added_lines"`
+	RemovedLines     int            `json:"removed_lines"`
+	Diff             string         `json:"diff,omitempty"`
 	Diagnostics      []DiagnosticVO `json:"diagnostics"`
 	AppliedVersionID int64          `json:"applied_version_id"`
 }

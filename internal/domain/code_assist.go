@@ -174,6 +174,9 @@ type AIChangeItem struct {
 	BaseHash          string            `json:"base_hash,omitempty"`
 	Language          string            `json:"language"`
 	Code              string            `json:"code"`
+	AddedLines        int               `json:"added_lines,omitempty"`
+	RemovedLines      int               `json:"removed_lines,omitempty"`
+	Diff              string            `json:"diff,omitempty"`
 	Diagnostics       []AIDiagnostic    `json:"diagnostics,omitempty"`
 	AppliedVersionID  int64             `json:"applied_version_id,omitempty"`
 	CleanupObjectKeys []string          `json:"cleanup_object_keys,omitempty"`

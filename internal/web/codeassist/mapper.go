@@ -67,6 +67,7 @@ func toChangeSetVO(source domain.AIChangeSet) ChangeSetVO {
 			NodeID: item.NodeID, BaseVersionID: item.BaseVersionID,
 			BaseHash: item.BaseHash,
 			Language: item.Language, Code: item.Code,
+			AddedLines: item.AddedLines, RemovedLines: item.RemovedLines, Diff: item.Diff,
 			Diagnostics:      toDiagnosticVOs(item.Diagnostics),
 			AppliedVersionID: item.AppliedVersionID,
 		})

@@ -129,6 +129,7 @@ func buildCreateChangeItem(ctx context.Context, change proposedFileChange, fileP
 	item := domain.AIChangeItem{
 		Operation: domain.AIChangeOperationCreate, Path: filePath,
 		Language: workspaceFileLanguage(filePath), Code: change.Content,
+		AddedLines: countTextLines(change.Content),
 	}
 	item.Diagnostics = validateCandidate(ctx, item.Language, item.Code)
 	return item, nil
@@ -150,10 +151,11 @@ func (s *service) buildUpdateChangeItem(ctx context.Context, change proposedFile
 		Operation: domain.AIChangeOperationUpdate, Path: filePath,
 		Language: workspaceFileLanguage(filePath), Code: change.Content,
 	}
-	item, err := s.withBaseVersion(ctx, node, item)
+	item, baseCode, err := s.withBaseVersion(ctx, node, item)
 	if err != nil {
 		return domain.AIChangeItem{}, err
 	}
+	item.AddedLines, item.RemovedLines, item.Diff = computeLineDiff(baseCode, item.Code)
 	item.Diagnostics = validateCandidate(ctx, item.Language, item.Code)
 	return item, nil
 }
@@ -177,10 +179,11 @@ func (s *service) buildRenameChangeItem(ctx context.Context, change proposedFile
 	if !isWritableProjectFile(node, exists) {
 		return domain.AIChangeItem{}, fmt.Errorf("AI change set cannot rename path: %s", sourcePath)
 	}
-	return s.withBaseVersion(ctx, node, domain.AIChangeItem{
+	item, _, err := s.withBaseVersion(ctx, node, domain.AIChangeItem{
 		Operation: domain.AIChangeOperationRename, SourcePath: sourcePath, Path: targetPath,
 		Language: workspaceFileLanguage(targetPath),
 	})
+	return item, err
 }
 
 func (s *service) buildDeleteChangeItem(ctx context.Context, change proposedFileChange,
@@ -195,13 +198,14 @@ func (s *service) buildDeleteChangeItem(ctx context.Context, change proposedFile
 	if !isWritableProjectFile(node, exists) {
 		return domain.AIChangeItem{}, fmt.Errorf("AI change set cannot delete path: %s", filePath)
 	}
-	item, err := s.withBaseVersion(ctx, node, domain.AIChangeItem{
+	item, baseCode, err := s.withBaseVersion(ctx, node, domain.AIChangeItem{
 		Operation: domain.AIChangeOperationDelete, Path: filePath,
 		Language: workspaceFileLanguage(filePath),
 	})
 	if err != nil {
 		return domain.AIChangeItem{}, err
 	}
+	item.RemovedLines = countTextLines(baseCode)
 	versions, err := s.codebooks.ListVersions(ctx, node.SourceID)
 	if err != nil {
 		return domain.AIChangeItem{}, err
@@ -221,18 +225,18 @@ func (s *service) buildDeleteChangeItem(ctx context.Context, change proposedFile
 }
 
 func (s *service) withBaseVersion(ctx context.Context, node domain.WorkspaceNode,
-	item domain.AIChangeItem) (domain.AIChangeItem, error) {
+	item domain.AIChangeItem) (domain.AIChangeItem, string, error) {
 	file, err := s.codebooks.GetByID(ctx, node.SourceID)
 	if err != nil {
-		return domain.AIChangeItem{}, err
+		return domain.AIChangeItem{}, "", err
 	}
 	version, err := s.codebooks.GetVersionByID(ctx, file.CurrentVersionID)
 	if err != nil {
-		return domain.AIChangeItem{}, err
+		return domain.AIChangeItem{}, "", err
 	}
 	item.NodeID, item.BaseVersionID = file.ID, version.ID
 	item.BaseHash = versionContentHash(version.Hash, file.Code)
-	return item, nil
+	return item, file.Code, nil
 }
 
 func isWritableProjectFile(node domain.WorkspaceNode, exists bool) bool {
