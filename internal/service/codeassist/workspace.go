@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	workspaceAgentMaxFiles     = 30
-	workspaceAgentMaxReadBytes = 512 * 1024
+	workspaceAgentMaxFiles     = 60
+	workspaceAgentMaxReadBytes = 1024 * 1024
 )
 
 type workspaceReadBudget struct {
@@ -105,7 +105,10 @@ func (s *service) readWorkspaceFiles(ctx context.Context, projectID int64,
 				filePath)
 		}
 		if _, exists = budget.reserve(key, len(content.Content)); !exists {
-			return nil, workspaceToolErrorf("workspace agent exceeded the file or content read limit")
+			return nil, workspaceToolErrorf(
+				"已达到单轮文件读取预算上限（最多 %d 个文件 / %d KB），请停止继续调用 read_workspace_files，直接基于目前已读取的内容完成分析或使用 search_workspace 检索关键词。",
+				workspaceAgentMaxFiles, workspaceAgentMaxReadBytes/1024,
+			)
 		}
 		result = append(result, content)
 	}
