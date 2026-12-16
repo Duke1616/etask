@@ -102,7 +102,7 @@ func TestService_Prepare(t *testing.T) {
 						Kind: domain.RunnerKindGRPC, Target: "executor", Handler: "ansible",
 						Action: domain.RunnerActionRegistered,
 						ParameterDefaults: map[string]json.RawMessage{
-							"args":       json.RawMessage(`{"environment":"staging"}`),
+							"args":       json.RawMessage(`{"environment":"staging","region":"test-region-1"}`),
 							"extra_args": json.RawMessage(`"--syntax-check"`),
 						},
 					},
@@ -120,7 +120,7 @@ func TestService_Prepare(t *testing.T) {
 			},
 			want: func(t *testing.T, res prepareResult, err error, _ *domain.Program) {
 				require.NoError(t, err)
-				require.JSONEq(t, `{"environment":"production"}`, res.params["args"])
+				require.JSONEq(t, `{"environment":"production","region":"test-region-1"}`, res.params["args"])
 				require.Equal(t, `--start-at-task "Deploy"`, res.params["extra_args"])
 			},
 		},

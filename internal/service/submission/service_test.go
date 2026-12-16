@@ -2,6 +2,7 @@ package submission
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -232,10 +233,12 @@ func TestService_RunRunner(t *testing.T) {
 			wantErr:   "与资源池传输通道",
 		},
 		{
-			name: "成功执行_附带提前取消意图不派发执行器",
+			name: "工作流参数与变量合并后写入快照，提前取消时不派发",
 			command: RunRunnerCommand{
 				RequestID: "eflow:1:1",
 				RunnerID:  10,
+				Params:    map[string]string{"args": `{"port":8443,"action":"allow"}`},
+				Variables: map[string]string{"TOKEN": "workflow"},
 			},
 			setupMock: func(ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
 				dispatcher.RoutePlanner, invoker.Invoker, terminationSvc.Service) {
@@ -250,6 +253,9 @@ func TestService_RunRunner(t *testing.T) {
 					ID: 10, Name: "script", CodebookID: 20, ProgramKind: domain.ProgramInline,
 					Kind: domain.RunnerKindGRPC, Target: "executor",
 					Handler: "shell", Action: domain.RunnerActionRegistered,
+					ParameterDefaults: map[string]json.RawMessage{
+						"args": json.RawMessage(`{"region_id":"test-region-1","port":443}`),
+					},
 				}
 				execution := domain.TaskExecution{
 					ID: 9, TenantID: 7, RequestID: "eflow:1:1", Source: domain.TaskExecutionSourceWorkflow,
@@ -266,12 +272,27 @@ func TestService_RunRunner(t *testing.T) {
 				cancelled.Status = domain.TaskExecutionStatusCancelled
 
 				runners.EXPECT().FindForExecution(gomock.Any(), int64(10)).Return(
-					domain.RunnerExecutionSpec{Runner: runner}, nil)
+					domain.RunnerExecutionSpec{Runner: runner, Variables: []domain.RunnerVariable{
+						{Key: "TOKEN", Value: "runner", Secret: true},
+					}}, nil)
 				programs.EXPECT().Resolve(gomock.Any(), gomock.Any()).Return(
 					programSvc.Resolution{Program: domain.NewInlineProgram("echo ok"), SourceProjectID: 30}, nil)
-				routes.EXPECT().Plan(gomock.Any(), gomock.Any()).Return(
-					dispatcher.Route{Task: execution.Task, Execution: execution.Route}, nil)
-				executions.EXPECT().CreateWorkflow(gomock.Any(), gomock.Any(), int64(30)).Return(execution, true, nil)
+				routes.EXPECT().Plan(gomock.Any(), gomock.Any()).DoAndReturn(
+					func(_ context.Context, task domain.Task) (dispatcher.Route, error) {
+						task.ExecMode = domain.ExecModePush
+						return dispatcher.Route{Task: task, Execution: execution.Route}, nil
+					})
+				executions.EXPECT().CreateWorkflow(gomock.Any(), gomock.Any(), int64(30)).DoAndReturn(
+					func(_ context.Context, draft domain.TaskExecution, _ int64) (domain.TaskExecution, bool, error) {
+						if args := draft.Task.GrpcConfig.Params["args"]; args != `{"action":"allow","port":8443,"region_id":"test-region-1"}` {
+							return domain.TaskExecution{}, false, fmt.Errorf("工作流参数快照不正确: %s", args)
+						}
+						if draft.Variables == nil || len(draft.Variables.Items) != 1 ||
+							draft.Variables.Items[0] != (domain.RunnerVariable{Key: "TOKEN", Value: "workflow", Secret: true}) {
+							return domain.TaskExecution{}, false, errors.New("工作流变量快照或密文标记不正确")
+						}
+						return execution, true, nil
+					})
 				terminations.EXPECT().Attach(gomock.Any(), execution).Return(cancelled, nil)
 				inv.EXPECT().Run(gomock.Any(), gomock.Any()).Times(0)
 

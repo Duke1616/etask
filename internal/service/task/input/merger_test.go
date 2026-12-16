@@ -42,6 +42,45 @@ func TestParameterMerger_Merge(t *testing.T) {
 			},
 		},
 		{
+			name: "各来源叠加 args 字段并保留显式空值",
+			input: ParameterMergeInput{
+				RunnerDefaults: map[string]json.RawMessage{
+					"args": json.RawMessage(`{"region_id":"test-region-1","port":443,"enabled":true,"label":"默认","metadata":{"old":1},"id":9007199254740993}`),
+				},
+				TaskParams:       map[string]string{"args": `{"port":8443,"source_ip":"192.0.2.10","enabled":false}`, "limit": "web"},
+				BindingParams:    map[string]string{"args": `{"port":9443,"metadata":{"new":1},"label":""}`},
+				RuntimeOverrides: map[string]string{"args": `{"port":0,"note":null}`, "limit": "web:&prod"},
+			},
+			want: map[string]string{
+				"args":  `{"enabled":false,"id":9007199254740993,"label":"","metadata":{"new":1},"note":null,"port":0,"region_id":"test-region-1","source_ip":"192.0.2.10"}`,
+				"limit": "web:&prod",
+			},
+		},
+		{
+			name: "空对象保留默认字段",
+			input: ParameterMergeInput{
+				RunnerDefaults: map[string]json.RawMessage{"args": json.RawMessage(`{"port":443}`)},
+				TaskParams:     map[string]string{"args": "{}"},
+			},
+			want: map[string]string{"args": `{"port":443}`},
+		},
+		{
+			name: "空字符串清空整段 args",
+			input: ParameterMergeInput{
+				RunnerDefaults:   map[string]json.RawMessage{"args": json.RawMessage(`{"port":443}`)},
+				RuntimeOverrides: map[string]string{"args": ""},
+			},
+			want: map[string]string{"args": ""},
+		},
+		{
+			name: "数组整段覆盖 args 对象",
+			input: ParameterMergeInput{
+				RunnerDefaults: map[string]json.RawMessage{"args": json.RawMessage(`{"port":443}`)},
+				TaskParams:     map[string]string{"args": `[1,2]`},
+			},
+			want: map[string]string{"args": `[1,2]`},
+		},
+		{
 			name: "Runner默认参数非法JSON报错",
 			input: ParameterMergeInput{
 				RunnerDefaults: map[string]json.RawMessage{

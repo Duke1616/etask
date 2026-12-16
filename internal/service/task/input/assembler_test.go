@@ -54,7 +54,7 @@ func TestExecutionInputAssembler_Assemble(t *testing.T) {
 			},
 		},
 		{
-			name: "Runner任务_变量层叠合并与Secret属性保留",
+			name: "Ansible Runner任务_合并args和变量并应用本次执行范围",
 			setupMocks: func(ctrl *gomock.Controller) (runnerSvc.Service, *taskbinding.Registry) {
 				mockRunner := runnermocks.NewMockService(ctrl)
 				mockRunner.EXPECT().FindForExecution(gomock.Any(), int64(101)).Return(domain.RunnerExecutionSpec{
@@ -62,7 +62,8 @@ func TestExecutionInputAssembler_Assemble(t *testing.T) {
 						ID:     101,
 						Action: domain.RunnerActionRegistered,
 						ParameterDefaults: map[string]json.RawMessage{
-							"env": json.RawMessage(`"prod"`),
+							"args":  json.RawMessage(`{"region":"test-region-1","environment":"prod"}`),
+							"limit": json.RawMessage(`"web"`),
 						},
 					},
 					Variables: []domain.RunnerVariable{
@@ -76,17 +77,18 @@ func TestExecutionInputAssembler_Assemble(t *testing.T) {
 				RunnerID: 101,
 				GrpcConfig: &domain.GrpcConfig{
 					HandlerName: "ansible",
-					Params:      map[string]string{"env": "staging"},
+					Params:      map[string]string{"args": `{"environment":"staging"}`, "limit": "web:&staging"},
 					Variables: []variable.Item{
 						{Key: "API_KEY", Value: "task-overridden", Secret: false}, // 显式 false，继承底层 true
 						{Key: "EXTRA_FLAG", Value: "enabled", Secret: false},
 					},
 				},
-				PendingParamOverrides: map[string]string{"env": "test"},
+				PendingParamOverrides: map[string]string{"limit": "web:&staging:!disabled"},
 			},
 			verify: func(t *testing.T, result AssembleResult, err error) {
 				require.NoError(t, err)
-				require.Equal(t, "test", result.Task.GrpcConfig.Params["env"])
+				require.JSONEq(t, `{"region":"test-region-1","environment":"staging"}`, result.Task.GrpcConfig.Params["args"])
+				require.Equal(t, "web:&staging:!disabled", result.Task.GrpcConfig.Params["limit"])
 				require.NotNil(t, result.Variables)
 				require.Equal(t, []variable.Item{
 					{Key: "API_KEY", Value: "task-overridden", Secret: true},

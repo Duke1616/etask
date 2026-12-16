@@ -54,6 +54,12 @@ Shell 中 `ETASK_` 前缀和 `EWORK_RESULT_FD` 是运行时保留名称，Runner
 
 ## 参数读取
 
+普通参数的优先级从低到高为 Runner 默认参数、任务参数、绑定参数、本次启动覆盖。不同执行入口只使用各自具备的来源。EFlow 调用和 Runner 试运行使用 Runner 默认参数及本次请求参数。只有两个 `args` 值都是 JSON 对象时才按顶层字段合并。高优先级字段覆盖同名值，缺失字段沿用低优先级值，嵌套字段按整个值替换。显式传空字符串可清空 `args`，空对象 `{}` 保留已有字段。Ansible 的 `limit`、`tags` 等普通参数按整项覆盖。
+
+变量按名称独立合并。引用 Runner 的任务中，优先级从低到高为全局变量、Runner 私有变量、任务变量。EFlow 调用和 Runner 试运行使用全局变量、Runner 私有变量、本次请求的变量。未引用 Runner 的任务使用任务变量和绑定变量，其中绑定变量优先。
+
+Python 和 Shell 从独立文件读取 `args` 与变量。Ansible 的参数位于剧本的 `args` 对象中，`vars` 中的变量位于剧本顶层，例如 `args.region` 和 `region` 可以同时存在。
+
 Shell 示例：
 
 ```bash
