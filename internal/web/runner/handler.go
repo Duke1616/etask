@@ -239,7 +239,7 @@ func (h *Handler) toExecutionListResp(specs []domain.RunnerExecutionSpec) ListRu
 		Total: int64(len(specs)),
 		Runners: slice.Map(specs, func(_ int, spec domain.RunnerExecutionSpec) RunnerVO {
 			result := h.toVO(spec.Runner)
-			result.Variables = h.toVariablesVO(spec.Variables)
+			result.Variables = h.toVariablesVO(spec.Variables.RunnerVariables())
 			return result
 		}),
 	}

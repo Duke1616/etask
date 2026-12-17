@@ -50,7 +50,7 @@ func TestExecutionInputAssembler_Assemble(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, "runtime", result.Task.GrpcConfig.Params["region"])
 				require.Equal(t, "raw", result.Task.GrpcConfig.Params["binding_param"])
-				require.Equal(t, []variable.Item{{Key: "TOKEN", Value: "binding", Secret: true}}, result.Variables.Items)
+				require.Equal(t, []variable.Item{{Key: "TOKEN", Value: "binding", Secret: true}}, result.Variables.RunnerVariables())
 			},
 		},
 		{
@@ -64,12 +64,17 @@ func TestExecutionInputAssembler_Assemble(t *testing.T) {
 						ParameterDefaults: map[string]json.RawMessage{
 							"args":  json.RawMessage(`{"region":"test-region-1","environment":"prod"}`),
 							"limit": json.RawMessage(`"web"`),
+							"vars":  json.RawMessage(`[{"key":"sample","value":"runner"}]`),
 						},
 					},
-					Variables: []domain.RunnerVariable{
-						{Key: "API_KEY", Value: "runner-secret", Secret: true},
+					Variables: *domain.NewExecutionVariableSet([]domain.RunnerVariable{
+						{Key: " API_KEY ", Value: "runner-secret", Secret: true},
 						{Key: "CLUSTER", Value: "default-cluster", Secret: false},
-					},
+					}, map[string]domain.InputOrigin{
+						" API_KEY ": {Source: domain.InputSourceRunnerVariable, Overridden: true,
+							Chain: []domain.InputSource{domain.InputSourceGlobalVariable, domain.InputSourceRunnerVariable}},
+						"CLUSTER": {Source: domain.InputSourceGlobalVariable},
+					}),
 				}, nil)
 				return mockRunner, nil
 			},
@@ -89,12 +94,22 @@ func TestExecutionInputAssembler_Assemble(t *testing.T) {
 				require.NoError(t, err)
 				require.JSONEq(t, `{"region":"test-region-1","environment":"staging"}`, result.Task.GrpcConfig.Params["args"])
 				require.Equal(t, "web:&staging:!disabled", result.Task.GrpcConfig.Params["limit"])
+				require.Equal(t, `[{"key":"sample","value":"runner"}]`, result.Task.GrpcConfig.Params["vars"])
+				require.Equal(t, domain.InputOrigin{
+					Source: domain.InputSourceManualOverride, Overridden: true,
+					Chain: []domain.InputSource{domain.InputSourceRunnerDefault, domain.InputSourceTaskSnapshot, domain.InputSourceManualOverride},
+				}, result.Task.GrpcConfig.InputOrigins.Parameters["limit"])
+				require.Equal(t, domain.InputOrigin{
+					Source: domain.InputSourceTaskVariable, Overridden: true,
+					Chain: []domain.InputSource{domain.InputSourceGlobalVariable, domain.InputSourceRunnerVariable, domain.InputSourceTaskVariable},
+				}, result.Variables.Items[0].Origin)
+				require.Equal(t, domain.InputOrigin{Source: domain.InputSourceGlobalVariable}, result.Variables.Items[1].Origin)
 				require.NotNil(t, result.Variables)
 				require.Equal(t, []variable.Item{
 					{Key: "API_KEY", Value: "task-overridden", Secret: true},
 					{Key: "CLUSTER", Value: "default-cluster", Secret: false},
 					{Key: "EXTRA_FLAG", Value: "enabled", Secret: false},
-				}, result.Variables.Items)
+				}, result.Variables.RunnerVariables())
 			},
 		},
 		{

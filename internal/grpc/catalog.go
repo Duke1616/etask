@@ -89,7 +89,7 @@ func (s *RunnerServer) ListRunnersByCodebookID(ctx context.Context,
 	return &runnerv1.ListRunnersByCodebookIDResponse{
 		Runners: slice.Map(runners, func(_ int, spec domain.RunnerExecutionSpec) *runnerv1.Runner {
 			result := s.toProto(spec.Runner)
-			result.Variables = toProtoVariables(spec.Variables)
+			result.Variables = toProtoVariables(spec.Variables.RunnerVariables())
 			return result
 		}),
 	}, nil

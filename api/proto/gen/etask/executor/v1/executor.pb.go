@@ -1153,6 +1153,7 @@ func (x *PullTaskResponse) GetTaskReq() *ExecuteRequest {
 type GetTaskExecutionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ExecutionId   int64                  `protobuf:"varint,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
+	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // 执行请求标识，填写后校验请求归属并返回脱敏输入快照
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1194,9 +1195,17 @@ func (x *GetTaskExecutionRequest) GetExecutionId() int64 {
 	return 0
 }
 
+func (x *GetTaskExecutionRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
 type GetTaskExecutionResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Execution     *TaskExecution         `protobuf:"bytes,1,opt,name=execution,proto3" json:"execution,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Execution     *TaskExecution          `protobuf:"bytes,1,opt,name=execution,proto3" json:"execution,omitempty"`
+	InputSnapshot *ExecutionInputSnapshot `protobuf:"bytes,2,opt,name=input_snapshot,json=inputSnapshot,proto3" json:"input_snapshot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1238,6 +1247,157 @@ func (x *GetTaskExecutionResponse) GetExecution() *TaskExecution {
 	return nil
 }
 
+func (x *GetTaskExecutionResponse) GetInputSnapshot() *ExecutionInputSnapshot {
+	if x != nil {
+		return x.InputSnapshot
+	}
+	return nil
+}
+
+type ExecutionInputSnapshot struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Parameters    []*ExecutionInputRow   `protobuf:"bytes,1,rep,name=parameters,proto3" json:"parameters,omitempty"`
+	Variables     []*ExecutionInputRow   `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExecutionInputSnapshot) Reset() {
+	*x = ExecutionInputSnapshot{}
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecutionInputSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecutionInputSnapshot) ProtoMessage() {}
+
+func (x *ExecutionInputSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecutionInputSnapshot.ProtoReflect.Descriptor instead.
+func (*ExecutionInputSnapshot) Descriptor() ([]byte, []int) {
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ExecutionInputSnapshot) GetParameters() []*ExecutionInputRow {
+	if x != nil {
+		return x.Parameters
+	}
+	return nil
+}
+
+func (x *ExecutionInputSnapshot) GetVariables() []*ExecutionInputRow {
+	if x != nil {
+		return x.Variables
+	}
+	return nil
+}
+
+type ExecutionInputRow struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Key            string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Group          string                 `protobuf:"bytes,2,opt,name=group,proto3" json:"group,omitempty"`
+	Value          string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"` // 敏感变量的值不返回
+	Secret         bool                   `protobuf:"varint,4,opt,name=secret,proto3" json:"secret,omitempty"`
+	Source         string                 `protobuf:"bytes,5,opt,name=source,proto3" json:"source,omitempty"`
+	Overridden     bool                   `protobuf:"varint,6,opt,name=overridden,proto3" json:"overridden,omitempty"`
+	PreviousSource string                 `protobuf:"bytes,7,opt,name=previous_source,json=previousSource,proto3" json:"previous_source,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ExecutionInputRow) Reset() {
+	*x = ExecutionInputRow{}
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecutionInputRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecutionInputRow) ProtoMessage() {}
+
+func (x *ExecutionInputRow) ProtoReflect() protoreflect.Message {
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecutionInputRow.ProtoReflect.Descriptor instead.
+func (*ExecutionInputRow) Descriptor() ([]byte, []int) {
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ExecutionInputRow) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ExecutionInputRow) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *ExecutionInputRow) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *ExecutionInputRow) GetSecret() bool {
+	if x != nil {
+		return x.Secret
+	}
+	return false
+}
+
+func (x *ExecutionInputRow) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *ExecutionInputRow) GetOverridden() bool {
+	if x != nil {
+		return x.Overridden
+	}
+	return false
+}
+
+func (x *ExecutionInputRow) GetPreviousSource() string {
+	if x != nil {
+		return x.PreviousSource
+	}
+	return ""
+}
+
 type ListTaskExecutionsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TaskId        int64                  `protobuf:"varint,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
@@ -1247,7 +1407,7 @@ type ListTaskExecutionsRequest struct {
 
 func (x *ListTaskExecutionsRequest) Reset() {
 	*x = ListTaskExecutionsRequest{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[19]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1259,7 +1419,7 @@ func (x *ListTaskExecutionsRequest) String() string {
 func (*ListTaskExecutionsRequest) ProtoMessage() {}
 
 func (x *ListTaskExecutionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[19]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1272,7 +1432,7 @@ func (x *ListTaskExecutionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTaskExecutionsRequest.ProtoReflect.Descriptor instead.
 func (*ListTaskExecutionsRequest) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{19}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListTaskExecutionsRequest) GetTaskId() int64 {
@@ -1291,7 +1451,7 @@ type BatchListTaskExecutionsRequest struct {
 
 func (x *BatchListTaskExecutionsRequest) Reset() {
 	*x = BatchListTaskExecutionsRequest{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[20]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1303,7 +1463,7 @@ func (x *BatchListTaskExecutionsRequest) String() string {
 func (*BatchListTaskExecutionsRequest) ProtoMessage() {}
 
 func (x *BatchListTaskExecutionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[20]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1316,7 +1476,7 @@ func (x *BatchListTaskExecutionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchListTaskExecutionsRequest.ProtoReflect.Descriptor instead.
 func (*BatchListTaskExecutionsRequest) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{20}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BatchListTaskExecutionsRequest) GetTaskIds() []int64 {
@@ -1343,7 +1503,7 @@ type TaskExecution struct {
 
 func (x *TaskExecution) Reset() {
 	*x = TaskExecution{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[21]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1355,7 +1515,7 @@ func (x *TaskExecution) String() string {
 func (*TaskExecution) ProtoMessage() {}
 
 func (x *TaskExecution) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[21]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1368,7 +1528,7 @@ func (x *TaskExecution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskExecution.ProtoReflect.Descriptor instead.
 func (*TaskExecution) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{21}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TaskExecution) GetId() int64 {
@@ -1443,7 +1603,7 @@ type ListTaskExecutionsResponse struct {
 
 func (x *ListTaskExecutionsResponse) Reset() {
 	*x = ListTaskExecutionsResponse{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[22]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1455,7 +1615,7 @@ func (x *ListTaskExecutionsResponse) String() string {
 func (*ListTaskExecutionsResponse) ProtoMessage() {}
 
 func (x *ListTaskExecutionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[22]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1468,7 +1628,7 @@ func (x *ListTaskExecutionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTaskExecutionsResponse.ProtoReflect.Descriptor instead.
 func (*ListTaskExecutionsResponse) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{22}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListTaskExecutionsResponse) GetExecutions() []*TaskExecution {
@@ -1487,7 +1647,7 @@ type TaskExecutionList struct {
 
 func (x *TaskExecutionList) Reset() {
 	*x = TaskExecutionList{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[23]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1499,7 +1659,7 @@ func (x *TaskExecutionList) String() string {
 func (*TaskExecutionList) ProtoMessage() {}
 
 func (x *TaskExecutionList) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[23]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1512,7 +1672,7 @@ func (x *TaskExecutionList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskExecutionList.ProtoReflect.Descriptor instead.
 func (*TaskExecutionList) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{23}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *TaskExecutionList) GetExecutions() []*TaskExecution {
@@ -1531,7 +1691,7 @@ type BatchListTaskExecutionsResponse struct {
 
 func (x *BatchListTaskExecutionsResponse) Reset() {
 	*x = BatchListTaskExecutionsResponse{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[24]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1543,7 +1703,7 @@ func (x *BatchListTaskExecutionsResponse) String() string {
 func (*BatchListTaskExecutionsResponse) ProtoMessage() {}
 
 func (x *BatchListTaskExecutionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[24]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1556,7 +1716,7 @@ func (x *BatchListTaskExecutionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchListTaskExecutionsResponse.ProtoReflect.Descriptor instead.
 func (*BatchListTaskExecutionsResponse) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{24}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *BatchListTaskExecutionsResponse) GetResults() map[int64]*TaskExecutionList {
@@ -1577,7 +1737,7 @@ type GetExecutionLogsRequest struct {
 
 func (x *GetExecutionLogsRequest) Reset() {
 	*x = GetExecutionLogsRequest{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[25]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1589,7 +1749,7 @@ func (x *GetExecutionLogsRequest) String() string {
 func (*GetExecutionLogsRequest) ProtoMessage() {}
 
 func (x *GetExecutionLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[25]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1602,7 +1762,7 @@ func (x *GetExecutionLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetExecutionLogsRequest.ProtoReflect.Descriptor instead.
 func (*GetExecutionLogsRequest) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{25}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GetExecutionLogsRequest) GetExecutionId() int64 {
@@ -1637,7 +1797,7 @@ type ExecutionLog struct {
 
 func (x *ExecutionLog) Reset() {
 	*x = ExecutionLog{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[26]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1649,7 +1809,7 @@ func (x *ExecutionLog) String() string {
 func (*ExecutionLog) ProtoMessage() {}
 
 func (x *ExecutionLog) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[26]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1662,7 +1822,7 @@ func (x *ExecutionLog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionLog.ProtoReflect.Descriptor instead.
 func (*ExecutionLog) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{26}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ExecutionLog) GetId() int64 {
@@ -1696,7 +1856,7 @@ type GetExecutionLogsResponse struct {
 
 func (x *GetExecutionLogsResponse) Reset() {
 	*x = GetExecutionLogsResponse{}
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[27]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1708,7 +1868,7 @@ func (x *GetExecutionLogsResponse) String() string {
 func (*GetExecutionLogsResponse) ProtoMessage() {}
 
 func (x *GetExecutionLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_etask_executor_v1_executor_proto_msgTypes[27]
+	mi := &file_etask_executor_v1_executor_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1721,7 +1881,7 @@ func (x *GetExecutionLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetExecutionLogsResponse.ProtoReflect.Descriptor instead.
 func (*GetExecutionLogsResponse) Descriptor() ([]byte, []int) {
-	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{27}
+	return file_etask_executor_v1_executor_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetExecutionLogsResponse) GetLogs() []*ExecutionLog {
@@ -1819,11 +1979,29 @@ const file_etask_executor_v1_executor_proto_rawDesc = "" +
 	"\anode_id\x18\x03 \x01(\tR\x06nodeId\"k\n" +
 	"\x10PullTaskResponse\x12\x19\n" +
 	"\bhas_task\x18\x01 \x01(\bR\ahasTask\x12<\n" +
-	"\btask_req\x18\x02 \x01(\v2!.etask.executor.v1.ExecuteRequestR\ataskReq\"<\n" +
+	"\btask_req\x18\x02 \x01(\v2!.etask.executor.v1.ExecuteRequestR\ataskReq\"[\n" +
 	"\x17GetTaskExecutionRequest\x12!\n" +
-	"\fexecution_id\x18\x01 \x01(\x03R\vexecutionId\"Z\n" +
+	"\fexecution_id\x18\x01 \x01(\x03R\vexecutionId\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\"\xac\x01\n" +
 	"\x18GetTaskExecutionResponse\x12>\n" +
-	"\texecution\x18\x01 \x01(\v2 .etask.executor.v1.TaskExecutionR\texecution\"4\n" +
+	"\texecution\x18\x01 \x01(\v2 .etask.executor.v1.TaskExecutionR\texecution\x12P\n" +
+	"\x0einput_snapshot\x18\x02 \x01(\v2).etask.executor.v1.ExecutionInputSnapshotR\rinputSnapshot\"\xa2\x01\n" +
+	"\x16ExecutionInputSnapshot\x12D\n" +
+	"\n" +
+	"parameters\x18\x01 \x03(\v2$.etask.executor.v1.ExecutionInputRowR\n" +
+	"parameters\x12B\n" +
+	"\tvariables\x18\x02 \x03(\v2$.etask.executor.v1.ExecutionInputRowR\tvariables\"\xca\x01\n" +
+	"\x11ExecutionInputRow\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05group\x18\x02 \x01(\tR\x05group\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\x12\x16\n" +
+	"\x06secret\x18\x04 \x01(\bR\x06secret\x12\x16\n" +
+	"\x06source\x18\x05 \x01(\tR\x06source\x12\x1e\n" +
+	"\n" +
+	"overridden\x18\x06 \x01(\bR\n" +
+	"overridden\x12'\n" +
+	"\x0fprevious_source\x18\a \x01(\tR\x0epreviousSource\"4\n" +
 	"\x19ListTaskExecutionsRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\x03R\x06taskId\";\n" +
 	"\x1eBatchListTaskExecutionsRequest\x12\x19\n" +
@@ -1900,7 +2078,7 @@ func file_etask_executor_v1_executor_proto_rawDescGZIP() []byte {
 }
 
 var file_etask_executor_v1_executor_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_etask_executor_v1_executor_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_etask_executor_v1_executor_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_etask_executor_v1_executor_proto_goTypes = []any{
 	(ExecutionStatus)(0),                    // 0: etask.executor.v1.ExecutionStatus
 	(*ExecutionState)(nil),                  // 1: etask.executor.v1.ExecutionState
@@ -1922,25 +2100,27 @@ var file_etask_executor_v1_executor_proto_goTypes = []any{
 	(*PullTaskResponse)(nil),                // 17: etask.executor.v1.PullTaskResponse
 	(*GetTaskExecutionRequest)(nil),         // 18: etask.executor.v1.GetTaskExecutionRequest
 	(*GetTaskExecutionResponse)(nil),        // 19: etask.executor.v1.GetTaskExecutionResponse
-	(*ListTaskExecutionsRequest)(nil),       // 20: etask.executor.v1.ListTaskExecutionsRequest
-	(*BatchListTaskExecutionsRequest)(nil),  // 21: etask.executor.v1.BatchListTaskExecutionsRequest
-	(*TaskExecution)(nil),                   // 22: etask.executor.v1.TaskExecution
-	(*ListTaskExecutionsResponse)(nil),      // 23: etask.executor.v1.ListTaskExecutionsResponse
-	(*TaskExecutionList)(nil),               // 24: etask.executor.v1.TaskExecutionList
-	(*BatchListTaskExecutionsResponse)(nil), // 25: etask.executor.v1.BatchListTaskExecutionsResponse
-	(*GetExecutionLogsRequest)(nil),         // 26: etask.executor.v1.GetExecutionLogsRequest
-	(*ExecutionLog)(nil),                    // 27: etask.executor.v1.ExecutionLog
-	(*GetExecutionLogsResponse)(nil),        // 28: etask.executor.v1.GetExecutionLogsResponse
-	nil,                                     // 29: etask.executor.v1.ExecutionState.RescheduledParamsEntry
-	nil,                                     // 30: etask.executor.v1.ExecuteRequest.ParamsEntry
-	nil,                                     // 31: etask.executor.v1.BatchListTaskExecutionsResponse.ResultsEntry
-	(*v1.ArtifactRef)(nil),                  // 32: etask.artifact.v1.ArtifactRef
+	(*ExecutionInputSnapshot)(nil),          // 20: etask.executor.v1.ExecutionInputSnapshot
+	(*ExecutionInputRow)(nil),               // 21: etask.executor.v1.ExecutionInputRow
+	(*ListTaskExecutionsRequest)(nil),       // 22: etask.executor.v1.ListTaskExecutionsRequest
+	(*BatchListTaskExecutionsRequest)(nil),  // 23: etask.executor.v1.BatchListTaskExecutionsRequest
+	(*TaskExecution)(nil),                   // 24: etask.executor.v1.TaskExecution
+	(*ListTaskExecutionsResponse)(nil),      // 25: etask.executor.v1.ListTaskExecutionsResponse
+	(*TaskExecutionList)(nil),               // 26: etask.executor.v1.TaskExecutionList
+	(*BatchListTaskExecutionsResponse)(nil), // 27: etask.executor.v1.BatchListTaskExecutionsResponse
+	(*GetExecutionLogsRequest)(nil),         // 28: etask.executor.v1.GetExecutionLogsRequest
+	(*ExecutionLog)(nil),                    // 29: etask.executor.v1.ExecutionLog
+	(*GetExecutionLogsResponse)(nil),        // 30: etask.executor.v1.GetExecutionLogsResponse
+	nil,                                     // 31: etask.executor.v1.ExecutionState.RescheduledParamsEntry
+	nil,                                     // 32: etask.executor.v1.ExecuteRequest.ParamsEntry
+	nil,                                     // 33: etask.executor.v1.BatchListTaskExecutionsResponse.ResultsEntry
+	(*v1.ArtifactRef)(nil),                  // 34: etask.artifact.v1.ArtifactRef
 }
 var file_etask_executor_v1_executor_proto_depIdxs = []int32{
 	0,  // 0: etask.executor.v1.ExecutionState.status:type_name -> etask.executor.v1.ExecutionStatus
-	29, // 1: etask.executor.v1.ExecutionState.rescheduled_params:type_name -> etask.executor.v1.ExecutionState.RescheduledParamsEntry
-	30, // 2: etask.executor.v1.ExecuteRequest.params:type_name -> etask.executor.v1.ExecuteRequest.ParamsEntry
-	32, // 3: etask.executor.v1.ExecuteRequest.artifacts:type_name -> etask.artifact.v1.ArtifactRef
+	31, // 1: etask.executor.v1.ExecutionState.rescheduled_params:type_name -> etask.executor.v1.ExecutionState.RescheduledParamsEntry
+	32, // 2: etask.executor.v1.ExecuteRequest.params:type_name -> etask.executor.v1.ExecuteRequest.ParamsEntry
+	34, // 3: etask.executor.v1.ExecuteRequest.artifacts:type_name -> etask.artifact.v1.ArtifactRef
 	5,  // 4: etask.executor.v1.ExecuteRequest.program:type_name -> etask.executor.v1.ProgramSource
 	4,  // 5: etask.executor.v1.ExecuteRequest.variable_set:type_name -> etask.executor.v1.VariableSet
 	3,  // 6: etask.executor.v1.VariableSet.items:type_name -> etask.executor.v1.Variable
@@ -1952,36 +2132,39 @@ var file_etask_executor_v1_executor_proto_depIdxs = []int32{
 	1,  // 12: etask.executor.v1.TerminateResponse.execution_state:type_name -> etask.executor.v1.ExecutionState
 	1,  // 13: etask.executor.v1.QueryResponse.execution_state:type_name -> etask.executor.v1.ExecutionState
 	2,  // 14: etask.executor.v1.PullTaskResponse.task_req:type_name -> etask.executor.v1.ExecuteRequest
-	22, // 15: etask.executor.v1.GetTaskExecutionResponse.execution:type_name -> etask.executor.v1.TaskExecution
-	0,  // 16: etask.executor.v1.TaskExecution.status:type_name -> etask.executor.v1.ExecutionStatus
-	22, // 17: etask.executor.v1.ListTaskExecutionsResponse.executions:type_name -> etask.executor.v1.TaskExecution
-	22, // 18: etask.executor.v1.TaskExecutionList.executions:type_name -> etask.executor.v1.TaskExecution
-	31, // 19: etask.executor.v1.BatchListTaskExecutionsResponse.results:type_name -> etask.executor.v1.BatchListTaskExecutionsResponse.ResultsEntry
-	27, // 20: etask.executor.v1.GetExecutionLogsResponse.logs:type_name -> etask.executor.v1.ExecutionLog
-	24, // 21: etask.executor.v1.BatchListTaskExecutionsResponse.ResultsEntry.value:type_name -> etask.executor.v1.TaskExecutionList
-	2,  // 22: etask.executor.v1.ExecutorService.Execute:input_type -> etask.executor.v1.ExecuteRequest
-	10, // 23: etask.executor.v1.ExecutorService.Interrupt:input_type -> etask.executor.v1.InterruptRequest
-	12, // 24: etask.executor.v1.ExecutorService.Terminate:input_type -> etask.executor.v1.TerminateRequest
-	14, // 25: etask.executor.v1.ExecutorService.Query:input_type -> etask.executor.v1.QueryRequest
-	16, // 26: etask.executor.v1.AgentService.PullTask:input_type -> etask.executor.v1.PullTaskRequest
-	18, // 27: etask.executor.v1.TaskExecutionService.GetTaskExecution:input_type -> etask.executor.v1.GetTaskExecutionRequest
-	20, // 28: etask.executor.v1.TaskExecutionService.ListTaskExecutions:input_type -> etask.executor.v1.ListTaskExecutionsRequest
-	26, // 29: etask.executor.v1.TaskExecutionService.GetExecutionLogs:input_type -> etask.executor.v1.GetExecutionLogsRequest
-	21, // 30: etask.executor.v1.TaskExecutionService.BatchListTaskExecutions:input_type -> etask.executor.v1.BatchListTaskExecutionsRequest
-	9,  // 31: etask.executor.v1.ExecutorService.Execute:output_type -> etask.executor.v1.ExecuteResponse
-	11, // 32: etask.executor.v1.ExecutorService.Interrupt:output_type -> etask.executor.v1.InterruptResponse
-	13, // 33: etask.executor.v1.ExecutorService.Terminate:output_type -> etask.executor.v1.TerminateResponse
-	15, // 34: etask.executor.v1.ExecutorService.Query:output_type -> etask.executor.v1.QueryResponse
-	17, // 35: etask.executor.v1.AgentService.PullTask:output_type -> etask.executor.v1.PullTaskResponse
-	19, // 36: etask.executor.v1.TaskExecutionService.GetTaskExecution:output_type -> etask.executor.v1.GetTaskExecutionResponse
-	23, // 37: etask.executor.v1.TaskExecutionService.ListTaskExecutions:output_type -> etask.executor.v1.ListTaskExecutionsResponse
-	28, // 38: etask.executor.v1.TaskExecutionService.GetExecutionLogs:output_type -> etask.executor.v1.GetExecutionLogsResponse
-	25, // 39: etask.executor.v1.TaskExecutionService.BatchListTaskExecutions:output_type -> etask.executor.v1.BatchListTaskExecutionsResponse
-	31, // [31:40] is the sub-list for method output_type
-	22, // [22:31] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	24, // 15: etask.executor.v1.GetTaskExecutionResponse.execution:type_name -> etask.executor.v1.TaskExecution
+	20, // 16: etask.executor.v1.GetTaskExecutionResponse.input_snapshot:type_name -> etask.executor.v1.ExecutionInputSnapshot
+	21, // 17: etask.executor.v1.ExecutionInputSnapshot.parameters:type_name -> etask.executor.v1.ExecutionInputRow
+	21, // 18: etask.executor.v1.ExecutionInputSnapshot.variables:type_name -> etask.executor.v1.ExecutionInputRow
+	0,  // 19: etask.executor.v1.TaskExecution.status:type_name -> etask.executor.v1.ExecutionStatus
+	24, // 20: etask.executor.v1.ListTaskExecutionsResponse.executions:type_name -> etask.executor.v1.TaskExecution
+	24, // 21: etask.executor.v1.TaskExecutionList.executions:type_name -> etask.executor.v1.TaskExecution
+	33, // 22: etask.executor.v1.BatchListTaskExecutionsResponse.results:type_name -> etask.executor.v1.BatchListTaskExecutionsResponse.ResultsEntry
+	29, // 23: etask.executor.v1.GetExecutionLogsResponse.logs:type_name -> etask.executor.v1.ExecutionLog
+	26, // 24: etask.executor.v1.BatchListTaskExecutionsResponse.ResultsEntry.value:type_name -> etask.executor.v1.TaskExecutionList
+	2,  // 25: etask.executor.v1.ExecutorService.Execute:input_type -> etask.executor.v1.ExecuteRequest
+	10, // 26: etask.executor.v1.ExecutorService.Interrupt:input_type -> etask.executor.v1.InterruptRequest
+	12, // 27: etask.executor.v1.ExecutorService.Terminate:input_type -> etask.executor.v1.TerminateRequest
+	14, // 28: etask.executor.v1.ExecutorService.Query:input_type -> etask.executor.v1.QueryRequest
+	16, // 29: etask.executor.v1.AgentService.PullTask:input_type -> etask.executor.v1.PullTaskRequest
+	18, // 30: etask.executor.v1.TaskExecutionService.GetTaskExecution:input_type -> etask.executor.v1.GetTaskExecutionRequest
+	22, // 31: etask.executor.v1.TaskExecutionService.ListTaskExecutions:input_type -> etask.executor.v1.ListTaskExecutionsRequest
+	28, // 32: etask.executor.v1.TaskExecutionService.GetExecutionLogs:input_type -> etask.executor.v1.GetExecutionLogsRequest
+	23, // 33: etask.executor.v1.TaskExecutionService.BatchListTaskExecutions:input_type -> etask.executor.v1.BatchListTaskExecutionsRequest
+	9,  // 34: etask.executor.v1.ExecutorService.Execute:output_type -> etask.executor.v1.ExecuteResponse
+	11, // 35: etask.executor.v1.ExecutorService.Interrupt:output_type -> etask.executor.v1.InterruptResponse
+	13, // 36: etask.executor.v1.ExecutorService.Terminate:output_type -> etask.executor.v1.TerminateResponse
+	15, // 37: etask.executor.v1.ExecutorService.Query:output_type -> etask.executor.v1.QueryResponse
+	17, // 38: etask.executor.v1.AgentService.PullTask:output_type -> etask.executor.v1.PullTaskResponse
+	19, // 39: etask.executor.v1.TaskExecutionService.GetTaskExecution:output_type -> etask.executor.v1.GetTaskExecutionResponse
+	25, // 40: etask.executor.v1.TaskExecutionService.ListTaskExecutions:output_type -> etask.executor.v1.ListTaskExecutionsResponse
+	30, // 41: etask.executor.v1.TaskExecutionService.GetExecutionLogs:output_type -> etask.executor.v1.GetExecutionLogsResponse
+	27, // 42: etask.executor.v1.TaskExecutionService.BatchListTaskExecutions:output_type -> etask.executor.v1.BatchListTaskExecutionsResponse
+	34, // [34:43] is the sub-list for method output_type
+	25, // [25:34] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_etask_executor_v1_executor_proto_init() }
@@ -1999,7 +2182,7 @@ func file_etask_executor_v1_executor_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_etask_executor_v1_executor_proto_rawDesc), len(file_etask_executor_v1_executor_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   31,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

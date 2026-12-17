@@ -103,7 +103,7 @@ func (repo *runnerRepository) FindForExecution(ctx context.Context, id int64) (d
 	if err != nil {
 		return domain.RunnerExecutionSpec{}, err
 	}
-	variables, err := repo.ListMergedVariables(ctx, id)
+	variables, err := repo.listEffectiveVariables(ctx, id)
 	if err != nil {
 		return domain.RunnerExecutionSpec{}, err
 	}
@@ -134,7 +134,7 @@ func (repo *runnerRepository) ListByCodebookID(ctx context.Context, codebookID i
 	}
 	result := make([]domain.RunnerExecutionSpec, 0, len(rs))
 	for _, src := range rs {
-		variables, err := repo.ListMergedVariables(ctx, src.ID)
+		variables, err := repo.listEffectiveVariables(ctx, src.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -184,26 +184,36 @@ func (repo *runnerRepository) ListByIDs(ctx context.Context, ids []int64) ([]dom
 }
 
 func (repo *runnerRepository) ListMergedVariables(ctx context.Context, runnerID int64) ([]domain.RunnerVariable, error) {
-	variables, err := repo.variableDAO.ListGlobalAndRunner(ctx, runnerID)
-	if err != nil {
-		return nil, err
-	}
-	return repo.toRunnerVariables(mergeVariablesByKey(variables))
+	variables, err := repo.listEffectiveVariables(ctx, runnerID)
+	return variables.RunnerVariables(), err
 }
 
-func mergeVariablesByKey(variables []dao.Variable) []dao.Variable {
-	merged := make([]dao.Variable, 0, len(variables))
-	indexes := make(map[string]int, len(variables))
-	for _, variable := range variables {
-		idx, ok := indexes[variable.Key]
-		if ok {
-			merged[idx] = variable
-			continue
-		}
-		indexes[variable.Key] = len(merged)
-		merged = append(merged, variable)
+func (repo *runnerRepository) listEffectiveVariables(ctx context.Context, runnerID int64) (domain.ExecutionVariableSet, error) {
+	rows, err := repo.variableDAO.ListGlobalAndRunner(ctx, runnerID)
+	if err != nil {
+		return domain.ExecutionVariableSet{}, err
 	}
-	return merged
+	// DAO 保证全局行在前、私有行在后，同名变量由私有配置覆盖。
+	items := make([]domain.ExecutionVariable, 0, len(rows))
+	for _, row := range rows {
+		source := domain.InputSourceGlobalVariable
+		if row.Scope == domain.VariableScopeRunner.String() {
+			source = domain.InputSourceRunnerVariable
+		}
+		items = append(items, domain.ExecutionVariable{
+			RunnerVariable: domain.RunnerVariable{Key: row.Key, Value: row.Value, Secret: row.Secret},
+			Origin:         domain.InputOrigin{Source: source},
+		})
+	}
+	merged := domain.MergeExecutionVariables(items)
+	if len(merged.Items) == 0 {
+		return *merged, nil
+	}
+	values, err := repo.protector.DecryptVariables(merged.RunnerVariables())
+	if err != nil {
+		return domain.ExecutionVariableSet{}, err
+	}
+	return merged.WithRunnerVariables(values), nil
 }
 
 func (repo *runnerRepository) toEntity(req domain.Runner) dao.Runner {

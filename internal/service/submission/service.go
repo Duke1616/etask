@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Duke1616/etask/internal/domain"
+	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/internal/repository"
 	"github.com/Duke1616/etask/internal/service/dispatcher"
 	"github.com/Duke1616/etask/internal/service/invoker"
@@ -66,6 +67,7 @@ type Service interface {
 
 type service struct {
 	runners     runnerSvc.Service
+	inputs      taskinput.ExecutionInputAssembler
 	programs    programSvc.Service
 	executions  taskSvc.ExecutionService
 	routes      dispatcher.RoutePlanner
@@ -77,9 +79,9 @@ type service struct {
 // NewService 创建外部执行提交服务。
 func NewService(runners runnerSvc.Service, programs programSvc.Service,
 	executions taskSvc.ExecutionService, routes dispatcher.RoutePlanner,
-	executionInvoker invoker.Invoker, termination terminationSvc.Service) Service {
+	executionInvoker invoker.Invoker, termination terminationSvc.Service, inputs taskinput.ExecutionInputAssembler) Service {
 	return &service{
-		runners: runners, programs: programs, executions: executions,
+		runners: runners, inputs: inputs, programs: programs, executions: executions,
 		routes: routes, invoker: executionInvoker, termination: termination,
 		logger: elog.DefaultLogger.With(elog.FieldComponentName("service.submission")),
 	}
@@ -102,16 +104,20 @@ func (s *service) RunRunner(ctx context.Context, command RunRunnerCommand) (RunR
 	if err != nil {
 		return RunResult{}, fmt.Errorf("解析工作流程序失败: %w", err)
 	}
-	params, err := s.buildParams(runner, command)
+	variables := make([]domain.RunnerVariable, 0, len(command.Variables))
+	for _, key := range slices.Sorted(maps.Keys(command.Variables)) {
+		variables = append(variables, domain.RunnerVariable{Key: key, Value: command.Variables[key]})
+	}
+	executionInput, err := s.inputs.AssembleRunner(spec, taskinput.RunnerRequest{
+		Params: command.Params, Variables: variables, Source: domain.InputSourceWorkflowInput,
+	})
+	if errors.Is(err, errs.ErrInvalidExecutionArgs) {
+		return RunResult{}, fmt.Errorf("工作流执行%w", err)
+	}
 	if err != nil {
 		return RunResult{}, err
 	}
-	variables, err := runnerSvc.MergeVariableValues(spec.Variables, command.Variables)
-	if err != nil {
-		return RunResult{}, err
-	}
-
-	draft := s.buildDraft(command, runner, program.Program, params, variables)
+	draft := s.buildDraft(command, runner, program.Program, executionInput)
 
 	// 规划执行路由通道与目标资源池节点
 	route, err := s.routes.Plan(ctx, draft.Task)
@@ -146,7 +152,7 @@ func (s *service) RunRunner(ctx context.Context, command RunRunnerCommand) (RunR
 
 // buildDraft 组装工作流 TaskExecution 初始草稿对象。
 func (s *service) buildDraft(command RunRunnerCommand, runner domain.Runner,
-	program *domain.Program, params map[string]string, variables []domain.RunnerVariable) domain.TaskExecution {
+	program *domain.Program, input taskinput.ResolvedInput) domain.TaskExecution {
 	maxExecutionSeconds := defaultTimeoutSeconds
 	if command.MaxExecutionSeconds > 0 {
 		maxExecutionSeconds = command.MaxExecutionSeconds
@@ -164,13 +170,14 @@ func (s *service) buildDraft(command RunRunnerCommand, runner domain.Runner,
 			MaxExecutionSeconds: maxExecutionSeconds,
 			RetryConfig:         &domain.RetryConfig{MaxRetries: 0},
 			GrpcConfig: &domain.GrpcConfig{
-				ServiceName: runner.Target,
-				HandlerName: runner.Handler,
-				Params:      maps.Clone(params),
+				ServiceName:  runner.Target,
+				HandlerName:  runner.Handler,
+				Params:       input.Params,
+				InputOrigins: input.Origins,
 			},
 		},
 		Program:   program,
-		Variables: &domain.ExecutionVariableSet{Items: slices.Clone(variables)},
+		Variables: input.Variables,
 	}
 }
 
@@ -206,7 +213,7 @@ func validateCommand(command RunRunnerCommand) error {
 		return fmt.Errorf("执行单元 ID 非法: %d", command.RunnerID)
 	}
 	if args := strings.TrimSpace(command.Params[runnerSvc.ParameterKeyArgs]); args != "" && !json.Valid([]byte(args)) {
-		return fmt.Errorf("工作流执行参数必须是合法 JSON")
+		return fmt.Errorf("工作流执行%w", errs.ErrInvalidExecutionArgs)
 	}
 	return nil
 }
@@ -217,33 +224,6 @@ func (s *service) resolveProgram(ctx context.Context, runner domain.Runner) (pro
 		return programSvc.Resolution{}, err
 	}
 	return s.programs.Resolve(ctx, spec)
-}
-
-func (s *service) buildParams(runner domain.Runner, command RunRunnerCommand) (map[string]string, error) {
-	params, err := (taskinput.ParameterMerger{}).Merge(taskinput.ParameterMergeInput{
-		RunnerDefaults: runner.ParameterDefaults,
-		TaskParams:     command.Params,
-	})
-	if err != nil {
-		return nil, err
-	}
-	args, err := normalizeArgs(params[runnerSvc.ParameterKeyArgs])
-	if err != nil {
-		return nil, err
-	}
-	params[runnerSvc.ParameterKeyArgs] = args
-	return params, nil
-}
-
-func normalizeArgs(raw string) (string, error) {
-	args := strings.TrimSpace(raw)
-	if args == "" {
-		return "{}", nil
-	}
-	if !json.Valid([]byte(args)) {
-		return "", fmt.Errorf("工作流执行参数必须是合法 JSON")
-	}
-	return args, nil
 }
 
 func (s *service) invoke(ctx context.Context, execution domain.TaskExecution) {

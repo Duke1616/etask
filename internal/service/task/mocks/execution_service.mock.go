@@ -275,6 +275,45 @@ func (c *MockExecutionServiceFindExecutionByTaskIDAndPlanExecIDCall) DoAndReturn
 	return c
 }
 
+// FindExecutionForInput mocks base method.
+func (m *MockExecutionService) FindExecutionForInput(ctx context.Context, id int64, requestID string) (domain.TaskExecution, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindExecutionForInput", ctx, id, requestID)
+	ret0, _ := ret[0].(domain.TaskExecution)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindExecutionForInput indicates an expected call of FindExecutionForInput.
+func (mr *MockExecutionServiceMockRecorder) FindExecutionForInput(ctx, id, requestID any) *MockExecutionServiceFindExecutionForInputCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindExecutionForInput", reflect.TypeOf((*MockExecutionService)(nil).FindExecutionForInput), ctx, id, requestID)
+	return &MockExecutionServiceFindExecutionForInputCall{Call: call}
+}
+
+// MockExecutionServiceFindExecutionForInputCall wrap *gomock.Call
+type MockExecutionServiceFindExecutionForInputCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockExecutionServiceFindExecutionForInputCall) Return(arg0 domain.TaskExecution, arg1 error) *MockExecutionServiceFindExecutionForInputCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockExecutionServiceFindExecutionForInputCall) Do(f func(context.Context, int64, string) (domain.TaskExecution, error)) *MockExecutionServiceFindExecutionForInputCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockExecutionServiceFindExecutionForInputCall) DoAndReturn(f func(context.Context, int64, string) (domain.TaskExecution, error)) *MockExecutionServiceFindExecutionForInputCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // FindReschedulableExecutions mocks base method.
 func (m *MockExecutionService) FindReschedulableExecutions(ctx context.Context, limit int) ([]domain.TaskExecution, error) {
 	m.ctrl.T.Helper()

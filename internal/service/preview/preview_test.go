@@ -14,6 +14,7 @@ import (
 	runnerSvc "github.com/Duke1616/etask/internal/service/runner"
 	runnermocks "github.com/Duke1616/etask/internal/service/runner/mocks"
 	taskSvc "github.com/Duke1616/etask/internal/service/task"
+	taskinput "github.com/Duke1616/etask/internal/service/task/input"
 	taskmocks "github.com/Duke1616/etask/internal/service/task/mocks"
 	"github.com/gotomicro/ego/core/elog"
 	"github.com/stretchr/testify/require"
@@ -38,10 +39,10 @@ func TestService_Prepare(t *testing.T) {
 						Kind: domain.RunnerKindGRPC, Target: "executor",
 						Handler: "python", Action: domain.RunnerActionRegistered,
 					},
-					Variables: []domain.RunnerVariable{
+					Variables: *domain.NewExecutionVariableSet([]domain.RunnerVariable{
 						{Key: "REGION", Value: "default"},
 						{Key: "TOKEN", Value: "secret", Secret: true},
-					},
+					}, nil),
 				}, nil)
 				programs.EXPECT().Resolve(gomock.Any(), gomock.Any()).Return(
 					program.Resolution{Program: resolved}, nil)
@@ -57,13 +58,13 @@ func TestService_Prepare(t *testing.T) {
 			want: func(t *testing.T, res prepareResult, err error, resolved *domain.Program) {
 				require.NoError(t, err)
 				require.Same(t, resolved, res.program)
-				require.Equal(t, "{}", res.args)
+				require.Equal(t, "{}", res.executionInput.Params["args"])
 				require.Equal(t, defaultTimeoutSeconds, res.timeout)
 				require.Equal(t, []domain.RunnerVariable{
 					{Key: "REGION", Value: "temporary"},
 					{Key: "TOKEN", Value: "secret", Secret: true},
 					{Key: "DEBUG", Value: "true"},
-				}, res.variables)
+				}, res.executionInput.Variables.RunnerVariables())
 			},
 		},
 		{
@@ -88,7 +89,7 @@ func TestService_Prepare(t *testing.T) {
 			command: RunCommand{RunnerID: 22},
 			want: func(t *testing.T, res prepareResult, err error, _ *domain.Program) {
 				require.NoError(t, err)
-				require.Equal(t, `[{"key":"environment","value":"staging"}]`, res.params["vars"])
+				require.Equal(t, `[{"key":"environment","value":"staging"}]`, res.executionInput.Params["vars"])
 			},
 		},
 		{
@@ -120,8 +121,12 @@ func TestService_Prepare(t *testing.T) {
 			},
 			want: func(t *testing.T, res prepareResult, err error, _ *domain.Program) {
 				require.NoError(t, err)
-				require.JSONEq(t, `{"environment":"production","region":"test-region-1"}`, res.params["args"])
-				require.Equal(t, `--start-at-task "Deploy"`, res.params["extra_args"])
+				require.JSONEq(t, `{"environment":"production","region":"test-region-1"}`, res.executionInput.Params["args"])
+				require.Equal(t, `--start-at-task "Deploy"`, res.executionInput.Params["extra_args"])
+				require.Equal(t, domain.InputOrigin{
+					Source: domain.InputSourceRequestInput, Overridden: true,
+					Chain: []domain.InputSource{domain.InputSourceRunnerDefault, domain.InputSourceRequestInput},
+				}, res.executionInput.Origins.Args["environment"])
 			},
 		},
 		{
@@ -183,7 +188,7 @@ func TestService_Prepare(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			resolved := domain.NewInlineProgram("print('ok')")
 			runnerMock, programMock := tc.mock(ctrl, resolved)
-			svc := &service{programSvc: programMock, runnerSvc: runnerMock}
+			svc := &service{programSvc: programMock, runnerSvc: runnerMock, inputs: taskinput.NewExecutionInputAssembler(nil, nil)}
 			res, err := svc.prepare(t.Context(), tc.command)
 			tc.want(t, res, err, resolved)
 		})
@@ -197,14 +202,15 @@ func TestService_BuildDraft(t *testing.T) {
 		validate func(t *testing.T, draft domain.TaskExecution)
 	}{
 		{
-			name: "标准草稿组装与深拷贝隔离",
+			name: "标准草稿组装",
 			input: prepareResult{
-				runner:    domain.Runner{ID: 22, Name: "Shell", Target: "executor", Handler: "shell"},
-				program:   domain.NewInlineProgram("echo ok"),
-				args:      "{}",
-				params:    map[string]string{"args": "{}", "env": "prod"},
-				timeout:   30,
-				variables: []domain.RunnerVariable{{Key: "REGION", Value: "cn"}},
+				runner:  domain.Runner{ID: 22, Name: "Shell", Target: "executor", Handler: "shell"},
+				program: domain.NewInlineProgram("echo ok"),
+				timeout: 30,
+				executionInput: taskinput.ResolvedInput{
+					Params:    map[string]string{"args": "{}", "env": "prod"},
+					Variables: domain.NewExecutionVariableSet([]domain.RunnerVariable{{Key: "REGION", Value: "cn"}}, nil),
+				},
 			},
 			validate: func(t *testing.T, draft domain.TaskExecution) {
 				require.Equal(t, "试运行: Shell", draft.Task.Name)
@@ -213,7 +219,7 @@ func TestService_BuildDraft(t *testing.T) {
 				require.Equal(t, "executor", draft.Task.GrpcConfig.ServiceName)
 				require.Equal(t, "shell", draft.Task.GrpcConfig.HandlerName)
 				require.Equal(t, map[string]string{"args": "{}", "env": "prod"}, draft.Task.GrpcConfig.Params)
-				require.Equal(t, []domain.RunnerVariable{{Key: "REGION", Value: "cn"}}, draft.Variables.Items)
+				require.Equal(t, []domain.RunnerVariable{{Key: "REGION", Value: "cn"}}, draft.Variables.RunnerVariables())
 			},
 		},
 	}

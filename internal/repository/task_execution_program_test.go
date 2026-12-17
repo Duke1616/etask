@@ -47,15 +47,20 @@ func TestTaskExecutionVariablesRoundTrip(t *testing.T) {
 	repository := &taskExecutionRepository{protector: security.NewVariableProtector(cryptox.NewValueProtector(executionCryptoStub{}))}
 	execution := domain.TaskExecution{
 		Task: domain.Task{RunnerID: 9},
-		Variables: &domain.ExecutionVariableSet{Items: []domain.RunnerVariable{
+		Variables: domain.NewExecutionVariableSet([]domain.RunnerVariable{
 			{Key: "region", Value: "cn"},
 			{Key: "token", Value: "secret", Secret: true},
-		}},
+		}, map[string]domain.InputOrigin{
+			"token": {Source: domain.InputSourceTaskVariable, Overridden: true,
+				Chain: []domain.InputSource{domain.InputSourceRunnerVariable, domain.InputSourceTaskVariable}},
+		}),
 	}
 
 	entity, err := repository.toEntity(execution)
 	require.NoError(t, err)
 	require.Equal(t, "ENC:test:secret", entity.Variables.Val.Items[1].Value)
+	require.Equal(t, execution.Variables.Items[1].Origin, entity.Variables.Val.Items[1].Origin)
+	require.Equal(t, "secret", execution.Variables.Items[1].Value)
 	restored, err := repository.toDomain(entity)
 	require.NoError(t, err)
 	require.Equal(t, int64(9), restored.Task.RunnerID)

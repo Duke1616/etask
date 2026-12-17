@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMergeParameterDefaultsKeepsJSONValuesStructuredUntilDispatch(t *testing.T) {
+func TestParameterDefaultValuesKeepsJSONValuesStructuredUntilDispatch(t *testing.T) {
 	defaults := map[string]json.RawMessage{
 		"forks":   json.RawMessage(`20`),
 		"check":   json.RawMessage(`true`),
@@ -15,10 +15,10 @@ func TestMergeParameterDefaultsKeepsJSONValuesStructuredUntilDispatch(t *testing
 		"message": json.RawMessage(`"hello"`),
 	}
 
-	got, err := MergeParameterDefaults(defaults, map[string]string{"forks": "8", "check": ""})
+	got, err := ParameterDefaultValues(defaults)
 	require.NoError(t, err)
-	require.Equal(t, "8", got["forks"])
-	require.Equal(t, "", got["check"])
+	require.Equal(t, "20", got["forks"])
+	require.Equal(t, "true", got["check"])
 	require.Equal(t, `[{"key":"env","value":"prod"}]`, got["vars"])
 	require.Equal(t, "hello", got["message"])
 }

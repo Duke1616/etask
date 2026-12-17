@@ -13,6 +13,7 @@ import (
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/pkg/security"
 	"github.com/Duke1616/etask/internal/service/task"
+	taskinputview "github.com/Duke1616/etask/internal/service/task/input/view"
 	terminationSvc "github.com/Duke1616/etask/internal/service/termination"
 	"github.com/Duke1616/etask/internal/sse"
 	"github.com/Duke1616/etask/pkg/contract/permission"
@@ -350,36 +351,23 @@ func (h *Handler) ExecutionParameters(ctx *ginx.Context) (ginx.Result, error) {
 	if err != nil || id <= 0 {
 		return invalidParameterResult(fmt.Errorf("执行 ID 非法")), nil
 	}
-	execution, err := h.execSvc.FindByID(ctx, id)
+	execution, err := h.execSvc.FindExecutionForInput(ctx.Request.Context(), id, "")
 	if err != nil {
 		return systemErrorResult, err
 	}
-	return ginx.Result{Data: toExecutionParametersVO(execution), Msg: "success"}, nil
+
+	view := toExecutionParametersVO(execution)
+	input := taskinputview.Inspect(execution)
+	view.Input = &input
+	return ginx.Result{Data: view, Msg: "success"}, nil
 }
 
 func toExecutionParametersVO(execution domain.TaskExecution) ExecutionParametersVO {
-	params := make(map[string]string)
-	if execution.Task.GrpcConfig != nil {
-		for key, value := range execution.Task.GrpcConfig.Params {
-			params[key] = value
-		}
-	} else if execution.Task.HTTPConfig != nil {
-		for key, value := range execution.Task.HTTPConfig.Params {
-			params[key] = value
-		}
-	}
-	// ParamOverrides 是手动启动覆盖值的权威记录。
-	// 显式应用它，兼容旧执行快照未将覆盖值合并进协议配置的情况。
-	for key, value := range execution.ParamOverrides {
-		params[key] = value
-	}
-	for key, value := range execution.Task.ScheduleParams {
-		params[key] = value
-	}
+	params, _ := taskinputview.EffectiveParameters(execution)
 	// Variables 独立存储并在落库时加密，但仍属于用户可查看的执行快照。
 	// 在接口边界始终序列化为脱敏表示。
 	if execution.Variables != nil {
-		if encoded, err := json.Marshal(security.NewVariableMasker().MaskVariables(execution.Variables.Items)); err == nil {
+		if encoded, err := json.Marshal(security.NewVariableMasker().MaskVariables(execution.Variables.RunnerVariables())); err == nil {
 			params["variables"] = string(encoded)
 		}
 	}
@@ -388,15 +376,15 @@ func toExecutionParametersVO(execution domain.TaskExecution) ExecutionParameters
 	for _, key := range slices.Sorted(maps.Keys(params)) {
 		_, manualOverride := execution.ParamOverrides[key]
 		_, scheduleOverride := execution.Task.ScheduleParams[key]
-		source := "TASK_SNAPSHOT"
+		source := domain.InputSourceTaskSnapshot
 		switch {
 		case scheduleOverride:
-			source = "SCHEDULE_OVERRIDE"
+			source = domain.InputSourceScheduleOverride
 		case manualOverride:
-			source = "MANUAL_OVERRIDE"
+			source = domain.InputSourceManualOverride
 		}
 		parameters = append(parameters, ExecutionParameterVO{
-			Key: key, Value: params[key], Source: source,
+			Key: key, Value: params[key], Source: source.String(), SourceLabel: source.Label(),
 			ManualOverride: manualOverride, ScheduleOverride: scheduleOverride,
 		})
 	}
@@ -463,7 +451,7 @@ func toVO(src domain.Task) TaskVO {
 		Program:                toProgramVO(src.Program),
 		ParamOverrideRules:     src.ParamOverrideRules,
 		ExecutionNotifications: toNotificationVOs(src.NotificationRules),
-		BusinessNotification:  toBusinessNotificationVO(src.BusinessNotification),
+		BusinessNotification:   toBusinessNotificationVO(src.BusinessNotification),
 		CTime:                  src.CTime,
 		UTime:                  src.UTime,
 		Version:                src.Version,
@@ -500,16 +488,16 @@ func toVO(src domain.Task) TaskVO {
 
 func toDomain(req CreateTaskReq) domain.Task {
 	t := domain.Task{
-		Name:                req.Name,
-		RunnerID:            req.RunnerID,
-		Type:                domain.TaskType(req.Type),
-		CronExpr:            req.CronExpr,
-		SkipHoliday:         req.SkipHoliday,
-		MaxExecutionSeconds: req.MaxExecutionSeconds,
-		ScheduleParams:      req.ScheduleParams,
-		Status:              domain.TaskStatusActive,
-		BizID:               bizid.Task,
-		Metadata:            req.Metadata,
+		Name:                 req.Name,
+		RunnerID:             req.RunnerID,
+		Type:                 domain.TaskType(req.Type),
+		CronExpr:             req.CronExpr,
+		SkipHoliday:          req.SkipHoliday,
+		MaxExecutionSeconds:  req.MaxExecutionSeconds,
+		ScheduleParams:       req.ScheduleParams,
+		Status:               domain.TaskStatusActive,
+		BizID:                bizid.Task,
+		Metadata:             req.Metadata,
 		Program:              toDomainProgram(req.Program),
 		ParamOverrideRules:   req.ParamOverrideRules,
 		NotificationRules:    toDomainNotifications(req.ExecutionNotifications),
@@ -546,16 +534,16 @@ func toDomain(req CreateTaskReq) domain.Task {
 
 func toUpdateDomain(req UpdateTaskReq) domain.Task {
 	t := domain.Task{
-		ID:                  req.ID,
-		RunnerID:            req.RunnerID,
-		Name:                req.Name,
-		Type:                domain.TaskType(req.Type),
-		CronExpr:            req.CronExpr,
-		SkipHoliday:         req.SkipHoliday,
-		MaxExecutionSeconds: req.MaxExecutionSeconds,
-		ScheduleParams:      req.ScheduleParams,
-		BizID:               bizid.Task,
-		Metadata:            req.Metadata,
+		ID:                   req.ID,
+		RunnerID:             req.RunnerID,
+		Name:                 req.Name,
+		Type:                 domain.TaskType(req.Type),
+		CronExpr:             req.CronExpr,
+		SkipHoliday:          req.SkipHoliday,
+		MaxExecutionSeconds:  req.MaxExecutionSeconds,
+		ScheduleParams:       req.ScheduleParams,
+		BizID:                bizid.Task,
+		Metadata:             req.Metadata,
 		Program:              toDomainProgram(req.Program),
 		ParamOverrideRules:   req.ParamOverrideRules,
 		NotificationRules:    toDomainNotifications(req.ExecutionNotifications),

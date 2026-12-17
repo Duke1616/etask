@@ -1,8 +1,9 @@
 package domain
 
 import (
+	"maps"
+
 	executorv1 "github.com/Duke1616/etask/api/proto/gen/etask/executor/v1"
-	"github.com/Duke1616/etask/internal/pkg/variable"
 )
 
 // TaskExecutionSource 表示执行记录的业务来源。
@@ -165,11 +166,6 @@ func NonTerminalTaskExecutionStatuses() []TaskExecutionStatus {
 	}
 }
 
-// ExecutionVariableSet 保存本次执行固定使用的变量集合。
-type ExecutionVariableSet struct {
-	Items []variable.Item `json:"items"`
-}
-
 // ToProto 转换为执行器协议使用的变量快照。
 func (s *ExecutionVariableSet) ToProto() *executorv1.VariableSet {
 	if s == nil {
@@ -223,25 +219,20 @@ func (te *TaskExecution) MergeTaskScheduleParams(scheduleParams map[string]strin
 	}
 }
 
-// GRPCParams 获取gRPC执行参数（业务参数 + 调度参数）
-// 调度参数优先级更高，会覆盖同名的业务参数
+// GRPCParams 返回本次实际下发的 gRPC 参数。
 func (te *TaskExecution) GRPCParams() map[string]string {
-	result := make(map[string]string)
-
-	// 1. 先添加业务参数
-	if te.Task.GrpcConfig != nil && te.Task.GrpcConfig.Params != nil {
-		for k, v := range te.Task.GrpcConfig.Params {
-			result[k] = v
-		}
+	var params map[string]string
+	if te.Task.GrpcConfig != nil {
+		params = te.Task.GrpcConfig.Params
 	}
+	return te.WithScheduleOverrides(params)
+}
 
-	// 2. 添加/覆盖调度参数（优先级更高）
-	if te.Task.ScheduleParams != nil {
-		for k, v := range te.Task.ScheduleParams {
-			result[k] = v
-		}
-	}
-
+// WithScheduleOverrides 应用调度状态携带的顶层覆盖，供派发和快照展示使用。
+func (te *TaskExecution) WithScheduleOverrides(params map[string]string) map[string]string {
+	result := make(map[string]string, len(params)+len(te.Task.ScheduleParams))
+	maps.Copy(result, params)
+	maps.Copy(result, te.Task.ScheduleParams)
 	return result
 }
 

@@ -82,6 +82,7 @@ type TaskExecutionDAO interface {
 	BatchCreate(ctx context.Context, executions []TaskExecution) ([]TaskExecution, error)
 	// GetByID 根据ID获取执行记录
 	GetByID(ctx context.Context, id int64) (TaskExecution, error)
+	GetExecutionForInput(ctx context.Context, id int64, requestID string) (TaskExecution, error)
 	// FindByRequestID 根据执行来源和幂等请求标识查询执行记录。
 	FindByRequestID(ctx context.Context, source, requestID string) (TaskExecution, error)
 	// UpdateStatus 仅在当前状态符合预期时更新执行状态。
@@ -316,6 +317,21 @@ func (g *GORMTaskExecutionDAO) GetByID(ctx context.Context, id int64) (TaskExecu
 		return TaskExecution{}, fmt.Errorf("%w: ID=%d, %w", errs.ErrExecutionNotFound, id, err)
 	}
 	return execution, err
+}
+
+// GetExecutionForInput 使用当前上下文的租户范围查询执行记录。
+func (g *GORMTaskExecutionDAO) GetExecutionForInput(ctx context.Context, id int64, requestID string) (TaskExecution, error) {
+	db := g.db.WithContext(ctx).Where("id = ?", id)
+	if requestID != "" {
+		// 工单请求标识沿用原先 Go 字符串的精确比较语义。
+		db = db.Where("source = ? AND BINARY request_id = ?", domain.TaskExecutionSourceWorkflow.String(), requestID)
+	}
+
+	var execution TaskExecution
+	if err := db.First(&execution).Error; err != nil {
+		return TaskExecution{}, fmt.Errorf("%w: ID=%d: %w", errs.ErrExecutionNotFound, id, err)
+	}
+	return execution, nil
 }
 
 func (g *GORMTaskExecutionDAO) FindByRequestID(ctx context.Context, source, requestID string) (TaskExecution, error) {

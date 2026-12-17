@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	executorv1 "github.com/Duke1616/etask/api/proto/gen/etask/executor/v1"
 	reporterv1 "github.com/Duke1616/etask/api/proto/gen/etask/reporter/v1"
 	"github.com/Duke1616/etask/internal/domain"
@@ -236,6 +237,60 @@ func TestService_GetTaskExecution(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.executionID, res.GetExecution().GetId())
 			require.Equal(t, tc.wantStatus, res.GetExecution().GetStatus())
+		})
+	}
+}
+
+func TestGetWorkflowExecutionInput(t *testing.T) {
+	testCases := []struct {
+		name      string
+		requestID string
+		tenantID  int64
+		wantCode  codes.Code
+	}{
+		{name: "同租户同工单获得脱敏输入", requestID: "workflow-test", tenantID: 7},
+		{name: "其他租户无法查看输入", requestID: "workflow-test", tenantID: 8, wantCode: codes.NotFound},
+		{name: "其他工单无法查看输入", requestID: "workflow-other", tenantID: 7, wantCode: codes.NotFound},
+		{name: "原有查询只返回执行记录", tenantID: 7},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			service := taskmocks.NewMockExecutionService(gomock.NewController(t))
+			execution := domain.TaskExecution{
+				ID: 101, TenantID: 7, RequestID: "workflow-test", Source: domain.TaskExecutionSourceWorkflow,
+				Variables: domain.NewExecutionVariableSet([]domain.RunnerVariable{{Key: "TOKEN", Value: "fake-secret", Secret: true}}, map[string]domain.InputOrigin{
+					"TOKEN": {Source: domain.InputSourceRunnerVariable, Overridden: true,
+						Chain: []domain.InputSource{domain.InputSourceGlobalVariable, domain.InputSourceRunnerVariable}},
+				}),
+			}
+			switch {
+			case tc.requestID == "":
+				service.EXPECT().FindByID(gomock.Any(), int64(101)).Return(execution, nil)
+			case tc.wantCode != codes.OK:
+				service.EXPECT().FindExecutionForInput(gomock.Any(), int64(101), tc.requestID).Return(domain.TaskExecution{}, errs.ErrExecutionNotFound)
+			default:
+				service.EXPECT().FindExecutionForInput(gomock.Any(), int64(101), tc.requestID).Return(execution, nil)
+			}
+			server := &AgentServer{execSvc: service}
+			result, err := server.GetTaskExecution(ctxutil.WithTenantID(t.Context(), tc.tenantID), &executorv1.GetTaskExecutionRequest{
+				ExecutionId: 101, RequestId: tc.requestID,
+			})
+			require.Equal(t, tc.wantCode, status.Code(err))
+			if tc.wantCode != codes.OK {
+				require.Nil(t, result)
+				return
+			}
+			if tc.requestID == "" {
+				require.Nil(t, result.GetInputSnapshot())
+				return
+			}
+			require.Len(t, result.GetInputSnapshot().GetVariables(), 1)
+			item := result.GetInputSnapshot().GetVariables()[0]
+			require.Equal(t, "TOKEN", item.GetKey())
+			require.True(t, item.GetSecret())
+			require.Empty(t, item.GetValue())
+			require.Equal(t, "私有变量", item.GetSource())
+			require.Equal(t, "全局变量", item.GetPreviousSource())
 		})
 	}
 }

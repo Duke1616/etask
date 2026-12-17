@@ -117,14 +117,7 @@ func (i *HTTPInvoker) Run(ctx context.Context, exec domain.TaskExecution) (domai
 }
 
 func httpParams(exec domain.TaskExecution) map[string]string {
-	params := make(map[string]string, len(exec.Task.HTTPConfig.Params)+len(exec.Task.ScheduleParams))
-	for key, value := range exec.Task.HTTPConfig.Params {
-		params[key] = value
-	}
-	for key, value := range exec.Task.ScheduleParams {
-		params[key] = value
-	}
-	return params
+	return exec.WithScheduleOverrides(exec.Task.HTTPConfig.Params)
 }
 
 func (i *HTTPInvoker) Terminate(context.Context, domain.TaskExecution, string) error { return nil }

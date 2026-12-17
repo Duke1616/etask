@@ -59,7 +59,7 @@ type RunnerVariable = variable.Item
 // Runner.Variables 始终表示 Runner 私有变量，Variables 则是全局变量与私有变量合并后的有效值。
 type RunnerExecutionSpec struct {
 	Runner    Runner
-	Variables []RunnerVariable
+	Variables ExecutionVariableSet
 }
 
 // Runner 描述脚本模板由哪个执行资源池、哪个 handler、哪些标签承载执行。

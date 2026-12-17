@@ -23,6 +23,7 @@ type TaskExecutionRepository interface {
 		status domain.TaskExecutionStatus) error
 	// GetByID 根据ID获取执行实例
 	GetByID(ctx context.Context, id int64) (domain.TaskExecution, error)
+	GetExecutionForInput(ctx context.Context, id int64, requestID string) (domain.TaskExecution, error)
 	// FindByRequestID 根据执行来源和幂等请求标识查询执行实例。
 	FindByRequestID(ctx context.Context, source domain.TaskExecutionSource, requestID string) (domain.TaskExecution, bool, error)
 	// FindRetryableExecutions 查找所有可以重试的执行记录
@@ -192,6 +193,14 @@ func (r *taskExecutionRepository) GetByID(ctx context.Context, id int64) (domain
 		return domain.TaskExecution{}, err
 	}
 	return r.toDomain(daoExecution)
+}
+
+func (r *taskExecutionRepository) GetExecutionForInput(ctx context.Context, id int64, requestID string) (domain.TaskExecution, error) {
+	execution, err := r.dao.GetExecutionForInput(ctx, id, requestID)
+	if err != nil {
+		return domain.TaskExecution{}, err
+	}
+	return r.toDomain(execution)
 }
 
 func (r *taskExecutionRepository) FindByRequestID(ctx context.Context, source domain.TaskExecutionSource,
@@ -509,11 +518,11 @@ func (r *taskExecutionRepository) encryptVariables(source domain.ExecutionVariab
 	if r.protector == nil {
 		return domain.ExecutionVariableSet{}, fmt.Errorf("保护执行变量失败: 未配置变量保护器")
 	}
-	items, err := r.protector.EncryptVariables(source.Items)
+	items, err := r.protector.EncryptVariables(source.RunnerVariables())
 	if err != nil {
 		return domain.ExecutionVariableSet{}, fmt.Errorf("保护执行变量失败: %w", err)
 	}
-	return domain.ExecutionVariableSet{Items: items}, nil
+	return source.WithRunnerVariables(items), nil
 }
 
 func (r *taskExecutionRepository) decryptVariables(source domain.ExecutionVariableSet) (domain.ExecutionVariableSet, error) {
@@ -523,9 +532,9 @@ func (r *taskExecutionRepository) decryptVariables(source domain.ExecutionVariab
 	if r.protector == nil {
 		return domain.ExecutionVariableSet{}, fmt.Errorf("恢复执行变量失败: 未配置变量保护器")
 	}
-	items, err := r.protector.DecryptVariables(source.Items)
+	items, err := r.protector.DecryptVariables(source.RunnerVariables())
 	if err != nil {
 		return domain.ExecutionVariableSet{}, fmt.Errorf("恢复执行变量失败: %w", err)
 	}
-	return domain.ExecutionVariableSet{Items: items}, nil
+	return source.WithRunnerVariables(items), nil
 }

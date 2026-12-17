@@ -2,16 +2,14 @@ package preview
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/Duke1616/etask/internal/domain"
+	"github.com/Duke1616/etask/internal/errs"
 	programSvc "github.com/Duke1616/etask/internal/service/program"
-	runnerSvc "github.com/Duke1616/etask/internal/service/runner"
 	taskinput "github.com/Duke1616/etask/internal/service/task/input"
 )
 
@@ -20,10 +18,8 @@ type prepareResult struct {
 	runner          domain.Runner
 	program         *domain.Program
 	sourceProjectID int64
-	args            string
-	params          map[string]string
+	executionInput  taskinput.ResolvedInput
 	timeout         int64
-	variables       []domain.RunnerVariable
 }
 
 // prepare 校验命令合法性，合并默认参数与临时入参，并解析不可变程序快照。
@@ -37,32 +33,16 @@ func (s *service) prepare(ctx context.Context, command RunCommand) (prepareResul
 	}
 	runner := spec.Runner
 
-	// 合并执行单元默认参数与用户本次输入的参数
-	params, err := (taskinput.ParameterMerger{}).Merge(taskinput.ParameterMergeInput{
-		RunnerDefaults: runner.ParameterDefaults,
-		TaskParams:     command.Params,
+	executionInput, err := s.inputs.AssembleRunner(spec, taskinput.RunnerRequest{
+		Params: command.Params, Variables: command.Variables, Source: domain.InputSourceRequestInput,
 	})
+	if errors.Is(err, errs.ErrInvalidExecutionArgs) {
+		return prepareResult{}, fmt.Errorf("试运行%w", err)
+	}
 	if err != nil {
 		return prepareResult{}, err
 	}
-
-	// 校验并归一化 args 参数（若为空自动兜底为 "{}"）
-	args, err := normalizeArgs(params[runnerSvc.ParameterKeyArgs])
-	if err != nil {
-		return prepareResult{}, err
-	}
-	params[runnerSvc.ParameterKeyArgs] = args
-
 	timeout, err := normalizeTimeout(command.MaxExecutionSeconds)
-	if err != nil {
-		return prepareResult{}, err
-	}
-
-	// 合并 Runner 静态变量与试运行临时注入的变量
-	variables, err := (taskinput.VariableMerger{}).Merge(
-		taskinput.VariableLayer{Source: taskinput.VariableSourceRunner, Items: spec.Variables},
-		taskinput.VariableLayer{Source: taskinput.VariableSourceTask, Items: command.Variables},
-	)
 	if err != nil {
 		return prepareResult{}, err
 	}
@@ -80,10 +60,8 @@ func (s *service) prepare(ctx context.Context, command RunCommand) (prepareResul
 		runner:          runner,
 		program:         resolution.Program,
 		sourceProjectID: resolution.SourceProjectID,
-		args:            args,
-		params:          params,
+		executionInput:  executionInput,
 		timeout:         timeout,
-		variables:       variables,
 	}, nil
 }
 
@@ -127,18 +105,6 @@ func (s *service) resolveProgram(ctx context.Context, runner domain.Runner) (pro
 	return s.programSvc.Resolve(ctx, spec)
 }
 
-// normalizeArgs 校验并归一化执行参数，空参数默认兜底为空 JSON 对象 "{}"。
-func normalizeArgs(raw string) (string, error) {
-	args := strings.TrimSpace(raw)
-	if args == "" {
-		return "{}", nil
-	}
-	if !json.Valid([]byte(args)) {
-		return "", fmt.Errorf("试运行参数必须是合法 JSON")
-	}
-	return args, nil
-}
-
 func normalizeTimeout(seconds int64) (int64, error) {
 	if seconds == 0 {
 		seconds = defaultTimeoutSeconds
@@ -160,12 +126,13 @@ func (s *service) buildDraft(prepared prepareResult) domain.TaskExecution {
 			MaxExecutionSeconds: prepared.timeout,
 			RetryConfig:         &domain.RetryConfig{MaxRetries: 0},
 			GrpcConfig: &domain.GrpcConfig{
-				ServiceName: prepared.runner.Target,
-				HandlerName: prepared.runner.Handler,
-				Params:      maps.Clone(prepared.params),
+				ServiceName:  prepared.runner.Target,
+				HandlerName:  prepared.runner.Handler,
+				Params:       prepared.executionInput.Params,
+				InputOrigins: prepared.executionInput.Origins,
 			},
 		},
 		Program:   prepared.program,
-		Variables: &domain.ExecutionVariableSet{Items: slices.Clone(prepared.variables)},
+		Variables: prepared.executionInput.Variables,
 	}
 }

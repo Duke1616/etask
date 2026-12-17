@@ -1,7 +1,15 @@
 package manager
 
 import (
+	"net/http/httptest"
 	"testing"
+
+	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"github.com/Duke1616/etask/internal/errs"
+	taskmocks "github.com/Duke1616/etask/internal/service/task/mocks"
+	"github.com/ecodeclub/ginx"
+	"github.com/gin-gonic/gin"
+	"go.uber.org/mock/gomock"
 
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/stretchr/testify/require"
@@ -56,10 +64,10 @@ func TestToExecutionParametersVOHandlesEmptySnapshot(t *testing.T) {
 func TestToExecutionParametersVOMasksSecretVariables(t *testing.T) {
 	got := toExecutionParametersVO(domain.TaskExecution{
 		ID: 8,
-		Variables: &domain.ExecutionVariableSet{Items: []domain.RunnerVariable{
+		Variables: domain.NewExecutionVariableSet([]domain.RunnerVariable{
 			{Key: "public", Value: "visible"},
 			{Key: "token", Value: "top-secret", Secret: true},
-		}},
+		}, nil),
 	})
 	byKey := make(map[string]ExecutionParameterVO, len(got.Parameters))
 	for _, parameter := range got.Parameters {
@@ -67,4 +75,41 @@ func TestToExecutionParametersVOMasksSecretVariables(t *testing.T) {
 	}
 	require.Equal(t, `[{"key":"public","value":"visible","secret":false},{"key":"token","value":"[已脱敏]","secret":true}]`, byKey["variables"].Value)
 	require.NotContains(t, byKey["variables"].Value, "top-secret")
+}
+
+func TestExecutionParametersTenantScope(t *testing.T) {
+	testCases := []struct {
+		name     string
+		tenantID int64
+		allowed  bool
+	}{
+		{"同租户返回输入快照", 7, true},
+		{"跨租户拒绝返回参数", 8, false},
+		{"缺少租户时拒绝查询", 0, false},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			service := taskmocks.NewMockExecutionService(gomock.NewController(t))
+			if tc.allowed {
+				service.EXPECT().FindExecutionForInput(gomock.Any(), int64(42), "").Return(domain.TaskExecution{ID: 42, TenantID: 7}, nil)
+			} else {
+				service.EXPECT().FindExecutionForInput(gomock.Any(), int64(42), "").Return(domain.TaskExecution{}, errs.ErrExecutionNotFound)
+			}
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest("GET", "/executions/42/parameters", nil)
+			if tc.tenantID > 0 {
+				ctx.Request = ctx.Request.WithContext(ctxutil.WithTenantID(ctx.Request.Context(), tc.tenantID))
+			}
+			ctx.Params = gin.Params{{Key: "id", Value: "42"}}
+			handler := Handler{execSvc: service}
+			result, err := handler.ExecutionParameters(&ginx.Context{Context: ctx})
+			if !tc.allowed {
+				require.ErrorIs(t, err, errs.ErrExecutionNotFound)
+				require.Nil(t, result.Data)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, result.Data.(ExecutionParametersVO).Input)
+		})
+	}
 }

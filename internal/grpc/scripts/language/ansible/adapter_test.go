@@ -234,6 +234,7 @@ func TestBuildExtraVarsRejectsInvalidInput(t *testing.T) {
 	}{
 		{name: "格式不是数组", vars: `{}`, wantError: "必须是变量数组"},
 		{name: "变量名称非法", vars: `[{"key":"bad-key","value":"x"}]`, wantError: "名称非法"},
+		{name: "顶层 args 保留给执行参数", vars: `[{"key":" args ","value":"sample"}]`, wantError: "已保留给执行参数"},
 		{name: "连接密码必须使用凭据", vars: `[{"key":"ansible_password","value":"secret","secret":true}]`, wantError: "credential_ref"},
 	}
 	for _, testCase := range testCases {

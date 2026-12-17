@@ -129,10 +129,10 @@ func TestRunnerServer_ListRunnersByCodebookID(t *testing.T) {
 	service.EXPECT().ListByCodebookID(gomock.Any(), int64(12)).Return([]domain.RunnerExecutionSpec{
 		{Runner: domain.Runner{
 			ID: 3, Name: "linux-runner", CodebookID: 12, ProgramKind: domain.ProgramInline, Tags: []string{"linux"},
-		}, Variables: []domain.RunnerVariable{
+		}, Variables: *domain.NewExecutionVariableSet([]domain.RunnerVariable{
 			{Key: "REGION", Value: "cn"},
 			{Key: "TOKEN", Value: "secret", Secret: true},
-		}},
+		}, nil)},
 	}, nil)
 	server := NewRunnerServer(service)
 

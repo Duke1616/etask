@@ -16,6 +16,7 @@ import (
 	"github.com/Duke1616/etask/internal/repository"
 	poolSvc "github.com/Duke1616/etask/internal/service/pool"
 	"github.com/Duke1616/etask/internal/service/task"
+	taskinputview "github.com/Duke1616/etask/internal/service/task/input/view"
 	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
 	"google.golang.org/grpc/codes"
@@ -215,11 +216,37 @@ func (s *AgentServer) GetTaskExecution(ctx context.Context,
 	if req.GetExecutionId() <= 0 {
 		return nil, status.Errorf(codes.InvalidArgument, "执行 ID 非法: %d", req.GetExecutionId())
 	}
-	execution, err := s.execSvc.FindByID(ctx, req.GetExecutionId())
-	if err != nil {
-		return nil, status.Errorf(codes.NotFound, "未找到执行记录: %v", err)
+	requestID := req.GetRequestId()
+	if requestID == "" {
+		execution, err := s.execSvc.FindByID(ctx, req.GetExecutionId())
+		if err != nil {
+			return nil, status.Errorf(codes.NotFound, "未找到执行记录: %v", err)
+		}
+		return &executorv1.GetTaskExecutionResponse{Execution: toProtoTaskExecution(execution)}, nil
 	}
-	return &executorv1.GetTaskExecutionResponse{Execution: toProtoTaskExecution(execution)}, nil
+
+	execution, err := s.execSvc.FindExecutionForInput(ctx, req.GetExecutionId(), requestID)
+	if err != nil {
+		return nil, status.Error(codes.NotFound, "未找到工单执行记录")
+	}
+
+	input := taskinputview.Inspect(execution)
+	return &executorv1.GetTaskExecutionResponse{
+		Execution: toProtoTaskExecution(execution),
+		InputSnapshot: &executorv1.ExecutionInputSnapshot{
+			Parameters: inspectionRowsToProto(input.Parameters),
+			Variables:  inspectionRowsToProto(input.Variables),
+		},
+	}, nil
+}
+
+func inspectionRowsToProto(rows []taskinputview.InspectionRow) []*executorv1.ExecutionInputRow {
+	return lo.Map(rows, func(row taskinputview.InspectionRow, _ int) *executorv1.ExecutionInputRow {
+		return &executorv1.ExecutionInputRow{
+			Key: row.Key, Group: row.Group, Value: row.Value, Secret: row.Secret,
+			Source: row.Source, Overridden: row.Overridden, PreviousSource: row.PreviousSource,
+		}
+	})
 }
 
 // GetExecutionLogs 获取执行日志

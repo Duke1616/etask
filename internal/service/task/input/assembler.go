@@ -1,129 +1,180 @@
+// Package input 组装一次任务执行使用的参数和变量。
 package input
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/Duke1616/etask/internal/domain"
+	"github.com/Duke1616/etask/internal/errs"
 	runnerSvc "github.com/Duke1616/etask/internal/service/runner"
 	taskbinding "github.com/Duke1616/etask/internal/service/task/binding"
-	"github.com/samber/lo"
 )
 
-// AssembleResult 保存组装后的任务快照和结构化变量快照。
+//go:generate go tool mockgen -source=./assembler.go -package=inputmocks -destination=./mocks/assembler.mock.go -typed
+
 type AssembleResult struct {
 	Task      domain.Task
 	Variables *domain.ExecutionVariableSet
 }
 
-// ExecutionInputAssembler 负责集中处理参数、变量和绑定的优先级。
-type ExecutionInputAssembler interface {
-	// Assemble 生成本次执行使用的最终任务输入，不修改调用方传入的任务。
-	Assemble(ctx context.Context, task domain.Task) (AssembleResult, error)
+type ResolvedInput struct {
+	Params    map[string]string
+	Origins   *domain.ParameterOrigins
+	Variables *domain.ExecutionVariableSet
 }
 
-// executionInputAssembler 负责组装一次执行所需的最终输入。
+// RunnerRequest 描述直接调用 Runner 时提供的临时参数和变量。
+type RunnerRequest struct {
+	Params    map[string]string
+	Variables []domain.RunnerVariable
+	Source    domain.InputSource
+}
+
+type ExecutionInputAssembler interface {
+	Assemble(ctx context.Context, task domain.Task) (AssembleResult, error)
+	AssembleRunner(spec domain.RunnerExecutionSpec, request RunnerRequest) (ResolvedInput, error)
+}
+
 type executionInputAssembler struct {
 	runnerSvc runnerSvc.Service
 	resolvers *taskbinding.Registry
 }
 
-// NewExecutionInputAssembler 创建默认执行输入组装器。
 func NewExecutionInputAssembler(runnerService runnerSvc.Service,
 	resolvers *taskbinding.Registry) ExecutionInputAssembler {
-	return &executionInputAssembler{
-		runnerSvc: runnerService,
-		resolvers: resolvers,
-	}
+	return &executionInputAssembler{runnerSvc: runnerService, resolvers: resolvers}
 }
 
-// Assemble 按任务类型组装 Runner、任务配置和绑定解析产生的最终输入。
 func (a *executionInputAssembler) Assemble(ctx context.Context, task domain.Task) (AssembleResult, error) {
-	if task.RunnerID != 0 {
-		return a.assembleRunner(ctx, task)
+	config := task.GrpcConfig
+	if config == nil {
+		if task.RunnerID != 0 {
+			return AssembleResult{}, errors.New("引用执行单元的任务缺少 gRPC 配置")
+		}
+		return AssembleResult{Task: task}, nil
 	}
-	return a.assembleTask(ctx, task)
+
+	input, err := a.mergeTaskInput(ctx, task)
+	if err != nil {
+		return AssembleResult{}, err
+	}
+	snapshot := *config
+	snapshot.Params = input.Params
+	snapshot.InputOrigins = input.Origins
+	task.GrpcConfig = &snapshot
+	task.Metadata = maps.Clone(task.Metadata)
+	task.PendingParamOverrides = maps.Clone(task.PendingParamOverrides)
+	if len(input.Variables.Items) == 0 {
+		input.Variables = nil
+	}
+	return AssembleResult{Task: task, Variables: input.Variables}, nil
 }
 
-func (a *executionInputAssembler) assembleRunner(ctx context.Context, task domain.Task) (AssembleResult, error) {
-	if task.GrpcConfig == nil {
-		return AssembleResult{}, fmt.Errorf("引用执行单元的任务缺少 gRPC 配置")
+// taskLayers 描述一条任务路径上各层的叠加顺序，defaults 为执行单元默认参数。
+type taskLayers struct {
+	defaults   map[string]json.RawMessage
+	parameters []parameterLayer
+	variables  []variableLayer
+}
+
+func (a *executionInputAssembler) mergeTaskInput(ctx context.Context, task domain.Task) (ResolvedInput, error) {
+	var layers taskLayers
+	var err error
+	if task.RunnerID != 0 {
+		layers, err = a.runnerLayers(ctx, task)
+	} else {
+		layers, err = a.bindingLayers(ctx, task)
 	}
+	if err != nil {
+		return ResolvedInput{}, err
+	}
+	return resolve(layers.defaults, layers.parameters, layers.variables, nil)
+}
+
+// runnerLayers 引用执行单元的任务：参数为执行单元默认值 < 任务快照 < 手动覆盖，变量为私有变量 < 任务变量。
+func (a *executionInputAssembler) runnerLayers(ctx context.Context, task domain.Task) (taskLayers, error) {
 	spec, err := a.runnerSvc.FindForExecution(ctx, task.RunnerID)
 	if err != nil {
-		return AssembleResult{}, fmt.Errorf("查询执行单元失败: %w", err)
+		return taskLayers{}, fmt.Errorf("查询执行单元失败: %w", err)
 	}
 	if spec.Runner.Action != domain.RunnerActionRegistered {
-		return AssembleResult{}, fmt.Errorf("执行单元未启用")
+		return taskLayers{}, errors.New("执行单元未启用")
 	}
-	params, err := (ParameterMerger{}).Merge(ParameterMergeInput{
-		RunnerDefaults:   spec.Runner.ParameterDefaults,
-		TaskParams:       task.GrpcConfig.Params,
-		RuntimeOverrides: task.PendingParamOverrides,
-	})
-	if err != nil {
-		return AssembleResult{}, err
-	}
-	config := *task.GrpcConfig
-	config.Params = maps.Clone(params)
-	task.GrpcConfig = &config
-	task.Metadata = maps.Clone(task.Metadata)
-	task.PendingParamOverrides = maps.Clone(task.PendingParamOverrides)
-
-	layers := lo.Filter([]VariableLayer{
-		{Source: VariableSourceRunner, Items: spec.Variables},
-		{Source: VariableSourceTask, Items: config.Variables},
-	}, func(layer VariableLayer, _ int) bool {
-		return len(layer.Items) > 0
-	})
-	if len(layers) == 0 {
-		return AssembleResult{Task: task}, nil
-	}
-	variables, err := (VariableMerger{}).Merge(layers...)
-	if err != nil {
-		return AssembleResult{}, fmt.Errorf("合并执行单元变量失败: %w", err)
-	}
-	return AssembleResult{Task: task, Variables: &domain.ExecutionVariableSet{Items: variables}}, nil
+	config := task.GrpcConfig
+	return taskLayers{
+		defaults: spec.Runner.ParameterDefaults,
+		parameters: []parameterLayer{
+			{source: domain.InputSourceTaskSnapshot, values: config.Params},
+			{source: domain.InputSourceManualOverride, values: task.PendingParamOverrides},
+		},
+		variables: []variableLayer{
+			{source: domain.InputSourceRunnerVariable, items: spec.Variables.Items},
+			rawVariableLayer(domain.InputSourceTaskVariable, config.Variables),
+		},
+	}, nil
 }
 
-func (a *executionInputAssembler) assembleTask(ctx context.Context, task domain.Task) (AssembleResult, error) {
-	if task.GrpcConfig == nil {
-		return AssembleResult{Task: task}, nil
-	}
-	resolved, err := a.resolvers.Resolve(ctx, task.GrpcConfig.HandlerName,
-		task.GrpcConfig.Params, task.Metadata)
+// bindingLayers 原生任务：参数为任务快照 < 绑定解析 < 手动覆盖，变量为任务变量 < 绑定变量。
+func (a *executionInputAssembler) bindingLayers(ctx context.Context, task domain.Task) (taskLayers, error) {
+	config := task.GrpcConfig
+	binding, err := a.resolvers.Resolve(ctx, config.HandlerName, config.Params, task.Metadata)
 	if err != nil {
-		return AssembleResult{}, err
+		return taskLayers{}, err
 	}
-	params, err := (ParameterMerger{}).Merge(ParameterMergeInput{
-		TaskParams:       task.GrpcConfig.Params,
-		BindingParams:    resolved.Parameters,
-		RuntimeOverrides: task.PendingParamOverrides,
-	})
-	if err != nil {
-		return AssembleResult{}, err
-	}
-	config := *task.GrpcConfig
-	config.Params = maps.Clone(params)
-	task.GrpcConfig = &config
-	task.Metadata = maps.Clone(task.Metadata)
-	task.PendingParamOverrides = maps.Clone(task.PendingParamOverrides)
-
-	layers := lo.Filter([]VariableLayer{
-		{Source: VariableSourceTask, Items: config.Variables},
-		{Source: VariableSourceBinding, Items: resolved.Variables},
-	}, func(layer VariableLayer, _ int) bool {
-		return len(layer.Items) > 0
-	})
-	if len(layers) == 0 {
-		return AssembleResult{Task: task}, nil
-	}
-	variables, err := (VariableMerger{}).Merge(layers...)
-	if err != nil {
-		return AssembleResult{}, fmt.Errorf("合并任务变量失败: %w", err)
-	}
-	return AssembleResult{Task: task, Variables: &domain.ExecutionVariableSet{Items: variables}}, nil
+	return taskLayers{
+		parameters: []parameterLayer{
+			{source: domain.InputSourceTaskSnapshot, values: config.Params},
+			{source: domain.InputSourceBinding, values: binding.Parameters},
+			{source: domain.InputSourceManualOverride, values: task.PendingParamOverrides},
+		},
+		variables: []variableLayer{
+			rawVariableLayer(domain.InputSourceTaskVariable, config.Variables),
+			rawVariableLayer(domain.InputSourceBindingVariable, binding.Variables),
+		},
+	}, nil
 }
 
-var _ ExecutionInputAssembler = (*executionInputAssembler)(nil)
+func (a *executionInputAssembler) AssembleRunner(spec domain.RunnerExecutionSpec, request RunnerRequest) (ResolvedInput, error) {
+	return resolve(spec.Runner.ParameterDefaults,
+		[]parameterLayer{{source: request.Source, values: request.Params}},
+		[]variableLayer{{source: domain.InputSourceRunnerVariable, items: spec.Variables.Items}, rawVariableLayer(domain.InputSourceRequestVariable, request.Variables)},
+		normalizeArgs,
+	)
+}
+
+// resolve 从低到高叠加各层。refine 在参数合并后、变量合并前执行，nil 表示该路径不需要额外规范化。
+func resolve(defaults map[string]json.RawMessage, parameters []parameterLayer, variables []variableLayer,
+	refine func(params map[string]string) error) (ResolvedInput, error) {
+	params, origins, err := mergeParameters(defaults, parameters...)
+	if err != nil {
+		return ResolvedInput{}, err
+	}
+	if refine != nil {
+		if err = refine(params); err != nil {
+			return ResolvedInput{}, err
+		}
+	}
+	items, err := normalizeVariables(variables)
+	if err != nil {
+		return ResolvedInput{}, err
+	}
+	return ResolvedInput{Params: params, Origins: origins, Variables: domain.MergeExecutionVariables(items)}, nil
+}
+
+// normalizeArgs 要求直接调用 Runner 时 args 是合法 JSON；任务路径不适用，空串在那边表示清空整段 args。
+func normalizeArgs(params map[string]string) error {
+	args := strings.TrimSpace(params[runnerSvc.ParameterKeyArgs])
+	switch {
+	case args == "":
+		args = "{}"
+	case !json.Valid([]byte(args)):
+		return errs.ErrInvalidExecutionArgs
+	}
+	params[runnerSvc.ParameterKeyArgs] = args
+	return nil
+}

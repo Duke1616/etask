@@ -207,6 +207,9 @@ func buildExtraVars(raw string) (map[string]any, error) {
 		if !variableNamePattern.MatchString(key) {
 			return nil, fmt.Errorf("Ansible Extra Vars 名称非法: %q", variable.Key)
 		}
+		if key == "args" {
+			return nil, fmt.Errorf("Ansible 顶层变量 %q 已保留给执行参数，请更换变量名", key)
+		}
 		if connection.ReservedVariable(key) {
 			return nil, fmt.Errorf("Ansible 连接凭据必须通过 credential_ref 配置，不能写入变量 %q", key)
 		}

@@ -3,6 +3,7 @@ package errs
 import "errors"
 
 var (
+	ErrInvalidExecutionArgs           = errors.New("参数必须是合法 JSON")
 	ErrInvalidParameter               = errors.New("参数非法")
 	ErrTaskPreemptFailed              = errors.New("任务抢占失败")
 	ErrTaskRenewFailed                = errors.New("任务续约失败")

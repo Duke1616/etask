@@ -10,6 +10,7 @@ import (
 	programSvc "github.com/Duke1616/etask/internal/service/program"
 	runnerSvc "github.com/Duke1616/etask/internal/service/runner"
 	taskSvc "github.com/Duke1616/etask/internal/service/task"
+	taskinput "github.com/Duke1616/etask/internal/service/task/input"
 	"github.com/gotomicro/ego/core/elog"
 )
 
@@ -39,6 +40,7 @@ type Service interface {
 type service struct {
 	programSvc programSvc.Service
 	runnerSvc  runnerSvc.Service
+	inputs     taskinput.ExecutionInputAssembler
 	execSvc    taskSvc.ExecutionService
 	logSvc     taskSvc.LogService
 	invoker    invoker.Invoker
@@ -50,6 +52,7 @@ type service struct {
 func NewService(
 	programService programSvc.Service,
 	runnerService runnerSvc.Service,
+	inputs taskinput.ExecutionInputAssembler,
 	executionService taskSvc.ExecutionService,
 	logService taskSvc.LogService,
 	executionInvoker invoker.Invoker,
@@ -58,6 +61,7 @@ func NewService(
 	return &service{
 		programSvc: programService,
 		runnerSvc:  runnerService,
+		inputs:     inputs,
 		execSvc:    executionService,
 		logSvc:     logService,
 		invoker:    executionInvoker,

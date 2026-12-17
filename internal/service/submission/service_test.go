@@ -18,6 +18,7 @@ import (
 	runnerSvc "github.com/Duke1616/etask/internal/service/runner"
 	runnermocks "github.com/Duke1616/etask/internal/service/runner/mocks"
 	taskSvc "github.com/Duke1616/etask/internal/service/task"
+	taskinput "github.com/Duke1616/etask/internal/service/task/input"
 	taskmocks "github.com/Duke1616/etask/internal/service/task/mocks"
 	terminationSvc "github.com/Duke1616/etask/internal/service/termination"
 	terminationmocks "github.com/Duke1616/etask/internal/service/termination/mocks"
@@ -160,7 +161,7 @@ func TestService_BuildDraft(t *testing.T) {
 				require.Equal(t, "executor-pool", draft.Task.GrpcConfig.ServiceName)
 				require.Equal(t, "ansible", draft.Task.GrpcConfig.HandlerName)
 				require.Equal(t, map[string]string{"args": "{}", "env": "staging"}, draft.Task.GrpcConfig.Params)
-				require.Equal(t, []domain.RunnerVariable{{Key: "TOKEN", Value: "secret", Secret: true}}, draft.Variables.Items)
+				require.Equal(t, []domain.RunnerVariable{{Key: "TOKEN", Value: "secret", Secret: true}}, draft.Variables.RunnerVariables())
 			},
 		},
 	}
@@ -168,7 +169,7 @@ func TestService_BuildDraft(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &service{}
-			draft := svc.buildDraft(tc.command, tc.runner, tc.program, tc.params, tc.variables)
+			draft := svc.buildDraft(tc.command, tc.runner, tc.program, taskinput.ResolvedInput{Params: tc.params, Variables: domain.NewExecutionVariableSet(tc.variables, nil)})
 			tc.validate(t, draft)
 		})
 	}
@@ -178,7 +179,7 @@ func TestService_RunRunner(t *testing.T) {
 	testCases := []struct {
 		name      string
 		command   RunRunnerCommand
-		setupMock func(ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
+		setupMock func(t *testing.T, ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
 			dispatcher.RoutePlanner, invoker.Invoker, terminationSvc.Service)
 		wantErrIs error
 		wantErr   string
@@ -190,7 +191,7 @@ func TestService_RunRunner(t *testing.T) {
 				RequestID: "eflow:1:1",
 				RunnerID:  10,
 			},
-			setupMock: func(ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
+			setupMock: func(t *testing.T, ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
 				dispatcher.RoutePlanner, invoker.Invoker, terminationSvc.Service) {
 				runners := runnermocks.NewMockService(ctrl)
 				runners.EXPECT().FindForExecution(gomock.Any(), int64(10)).Return(
@@ -208,7 +209,7 @@ func TestService_RunRunner(t *testing.T) {
 				RequestID: "eflow:1:1",
 				RunnerID:  10,
 			},
-			setupMock: func(ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
+			setupMock: func(t *testing.T, ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
 				dispatcher.RoutePlanner, invoker.Invoker, terminationSvc.Service) {
 				runners := runnermocks.NewMockService(ctrl)
 				programs := programmocks.NewMockService(ctrl)
@@ -240,7 +241,7 @@ func TestService_RunRunner(t *testing.T) {
 				Params:    map[string]string{"args": `{"port":8443,"action":"allow"}`},
 				Variables: map[string]string{"TOKEN": "workflow"},
 			},
-			setupMock: func(ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
+			setupMock: func(t *testing.T, ctrl *gomock.Controller) (runnerSvc.Service, programSvc.Service, taskSvc.ExecutionService,
 				dispatcher.RoutePlanner, invoker.Invoker, terminationSvc.Service) {
 				runners := runnermocks.NewMockService(ctrl)
 				programs := programmocks.NewMockService(ctrl)
@@ -272,9 +273,9 @@ func TestService_RunRunner(t *testing.T) {
 				cancelled.Status = domain.TaskExecutionStatusCancelled
 
 				runners.EXPECT().FindForExecution(gomock.Any(), int64(10)).Return(
-					domain.RunnerExecutionSpec{Runner: runner, Variables: []domain.RunnerVariable{
+					domain.RunnerExecutionSpec{Runner: runner, Variables: *domain.NewExecutionVariableSet([]domain.RunnerVariable{
 						{Key: "TOKEN", Value: "runner", Secret: true},
-					}}, nil)
+					}, nil)}, nil)
 				programs.EXPECT().Resolve(gomock.Any(), gomock.Any()).Return(
 					programSvc.Resolution{Program: domain.NewInlineProgram("echo ok"), SourceProjectID: 30}, nil)
 				routes.EXPECT().Plan(gomock.Any(), gomock.Any()).DoAndReturn(
@@ -287,10 +288,18 @@ func TestService_RunRunner(t *testing.T) {
 						if args := draft.Task.GrpcConfig.Params["args"]; args != `{"action":"allow","port":8443,"region_id":"test-region-1"}` {
 							return domain.TaskExecution{}, false, fmt.Errorf("工作流参数快照不正确: %s", args)
 						}
-						if draft.Variables == nil || len(draft.Variables.Items) != 1 ||
-							draft.Variables.Items[0] != (domain.RunnerVariable{Key: "TOKEN", Value: "workflow", Secret: true}) {
+						if draft.Variables == nil || len(draft.Variables.RunnerVariables()) != 1 ||
+							draft.Variables.Items[0].RunnerVariable != (domain.RunnerVariable{Key: "TOKEN", Value: "workflow", Secret: true}) {
 							return domain.TaskExecution{}, false, errors.New("工作流变量快照或密文标记不正确")
 						}
+						require.Equal(t, domain.InputOrigin{
+							Source: domain.InputSourceWorkflowInput, Overridden: true,
+							Chain: []domain.InputSource{domain.InputSourceRunnerDefault, domain.InputSourceWorkflowInput},
+						}, draft.Task.GrpcConfig.InputOrigins.Args["port"])
+						require.Equal(t, domain.InputOrigin{
+							Source: domain.InputSourceRequestVariable, Overridden: true,
+							Chain: []domain.InputSource{domain.InputSourceRunnerVariable, domain.InputSourceRequestVariable},
+						}, draft.Variables.Items[0].Origin)
 						return execution, true, nil
 					})
 				terminations.EXPECT().Attach(gomock.Any(), execution).Return(cancelled, nil)
@@ -308,8 +317,8 @@ func TestService_RunRunner(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
-			runners, programs, executions, routes, inv, terminations := tc.setupMock(ctrl)
-			svc := NewService(runners, programs, executions, routes, inv, terminations)
+			runners, programs, executions, routes, inv, terminations := tc.setupMock(t, ctrl)
+			svc := NewService(runners, programs, executions, routes, inv, terminations, taskinput.NewExecutionInputAssembler(nil, nil))
 			res, err := svc.RunRunner(t.Context(), tc.command)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)

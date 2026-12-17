@@ -1,4 +1,3 @@
-// Package input 负责组装任务执行阶段使用的最终参数和变量。
 package input
 
 import (
@@ -6,64 +5,84 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/Duke1616/etask/internal/domain"
 	runnerSvc "github.com/Duke1616/etask/internal/service/runner"
 )
 
-// ParameterMergeInput 描述参数的各个来源。
-// 来源优先级从低到高依次为 Runner 默认值、任务参数、绑定参数、运行时覆盖。
-type ParameterMergeInput struct {
-	RunnerDefaults   map[string]json.RawMessage
-	TaskParams       map[string]string
-	BindingParams    map[string]string
-	RuntimeOverrides map[string]string
+type parameterLayer struct {
+	source domain.InputSource
+	values map[string]string
 }
 
-// ParameterMerger 合并执行阶段使用的普通参数。
-type ParameterMerger struct{}
-
-// Merge 按 Runner 默认值、任务参数、绑定参数、运行时覆盖的顺序合并参数。
-func (ParameterMerger) Merge(input ParameterMergeInput) (map[string]string, error) {
-	merged, err := runnerSvc.MergeParameterDefaults(input.RunnerDefaults, nil)
+// mergeParameters 从低到高叠加各层，同时记录参数和 args 字段的来源。
+func mergeParameters(runnerDefaults map[string]json.RawMessage, layers ...parameterLayer) (map[string]string, *domain.ParameterOrigins, error) {
+	defaults, err := runnerSvc.ParameterDefaultValues(runnerDefaults)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	layers := []map[string]string{input.TaskParams, input.BindingParams, input.RuntimeOverrides}
+	layers = append([]parameterLayer{{source: domain.InputSourceRunnerDefault, values: defaults}}, layers...)
+
+	merged := make(map[string]string)
+	origins := &domain.ParameterOrigins{Parameters: make(map[string]domain.InputOrigin)}
 	for _, layer := range layers {
-		if err := applyParameterLayer(merged, layer); err != nil {
-			return nil, err
+		for key, value := range layer.values {
+			merged[key] = value
+			origins.Parameters[key] = origins.Parameters[key].ReplacedBy(layer.source)
 		}
 	}
-	return merged, nil
+
+	if _, exists := merged[runnerSvc.ParameterKeyArgs]; exists {
+		merged[runnerSvc.ParameterKeyArgs], origins.Args, err = mergeArgs(layers)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return merged, origins, nil
 }
 
-func applyParameterLayer(params, layer map[string]string) error {
-	previousArgs := params[runnerSvc.ParameterKeyArgs]
-	maps.Copy(params, layer)
-	nextArgs, exists := layer[runnerSvc.ParameterKeyArgs]
-	if !exists || previousArgs == "" {
+// mergeArgs 只合并末尾连续的 JSON 对象层；遇到空值或非对象时由该层整段覆盖，其下已累积的内容丢弃。
+func mergeArgs(layers []parameterLayer) (string, map[string]domain.InputOrigin, error) {
+	var raw string
+	var fields map[string]json.RawMessage
+	var origins map[string]domain.InputOrigin
+	var merged bool
+	for _, layer := range layers {
+		value, exists := layer.values[runnerSvc.ParameterKeyArgs]
+		if !exists {
+			continue
+		}
+		raw = value
+		next := ArgsObject(value)
+		if next == nil {
+			fields, origins, merged = nil, make(map[string]domain.InputOrigin), false
+			continue
+		}
+		if fields == nil {
+			fields = next
+			origins = make(map[string]domain.InputOrigin, len(next))
+		} else {
+			maps.Copy(fields, next)
+			merged = true
+		}
+		for key := range next {
+			origins[key] = origins[key].ReplacedBy(layer.source)
+		}
+	}
+	if !merged {
+		return raw, origins, nil
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return "", nil, fmt.Errorf("序列化合并后的 args 失败: %w", err)
+	}
+	return string(encoded), origins, nil
+}
+
+// ArgsObject 解析 args 字段，非法 JSON 和非对象值都返回 nil。
+func ArgsObject(value string) map[string]json.RawMessage {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(value), &fields) != nil {
 		return nil
 	}
-	args, err := mergeArgs(previousArgs, nextArgs)
-	if err != nil {
-		return err
-	}
-	params[runnerSvc.ParameterKeyArgs] = args
-	return nil
-}
-
-// mergeArgs 只合并两个 JSON 对象的顶层字段，保留其他入参类型和显式清空的覆盖语义。
-func mergeArgs(base, override string) (string, error) {
-	var defaults, fields map[string]json.RawMessage
-	if json.Unmarshal([]byte(base), &defaults) != nil || defaults == nil {
-		return override, nil
-	}
-	if json.Unmarshal([]byte(override), &fields) != nil || fields == nil {
-		return override, nil
-	}
-	maps.Copy(defaults, fields)
-	encoded, err := json.Marshal(defaults)
-	if err != nil {
-		return "", fmt.Errorf("序列化合并后的 args 失败: %w", err)
-	}
-	return string(encoded), nil
+	return fields
 }

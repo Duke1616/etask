@@ -178,10 +178,27 @@ service TaskExecutionService {
 
 message GetTaskExecutionRequest {
   int64 execution_id = 1;
+  string request_id = 2; // 执行请求标识，填写后校验请求归属并返回脱敏输入快照
 }
 
 message GetTaskExecutionResponse {
   TaskExecution execution = 1;
+  ExecutionInputSnapshot input_snapshot = 2;
+}
+
+message ExecutionInputSnapshot {
+  repeated ExecutionInputRow parameters = 1;
+  repeated ExecutionInputRow variables = 2;
+}
+
+message ExecutionInputRow {
+  string key = 1;
+  string group = 2;
+  string value = 3; // 敏感变量的值不返回
+  bool secret = 4;
+  string source = 5;
+  bool overridden = 6;
+  string previous_source = 7;
 }
 
 message ListTaskExecutionsRequest {

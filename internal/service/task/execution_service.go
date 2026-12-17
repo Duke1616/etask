@@ -36,6 +36,8 @@ type ExecutionService interface {
 		sourceProjectID int64) (domain.TaskExecution, bool, error)
 	// FindByID 根据ID获取执行实例
 	FindByID(ctx context.Context, id int64) (domain.TaskExecution, error)
+	// FindExecutionForInput 查询当前租户的执行记录，传入工单请求 ID 时限定工单来源。
+	FindExecutionForInput(ctx context.Context, id int64, requestID string) (domain.TaskExecution, error)
 	// FindWorkflowByRequestID 根据工作流幂等请求标识查询执行。
 	FindWorkflowByRequestID(ctx context.Context, requestID string) (domain.TaskExecution, bool, error)
 	// FindRetryableExecutions 查找所有可以重试的执行记录
@@ -275,6 +277,10 @@ func (s *executionService) buildTaskSnapshot(ctx context.Context,
 
 func (s *executionService) FindByID(ctx context.Context, id int64) (domain.TaskExecution, error) {
 	return s.repo.GetByID(ctx, id)
+}
+
+func (s *executionService) FindExecutionForInput(ctx context.Context, id int64, requestID string) (domain.TaskExecution, error) {
+	return s.repo.GetExecutionForInput(ctx, id, requestID)
 }
 
 func (s *executionService) FindWorkflowByRequestID(ctx context.Context,

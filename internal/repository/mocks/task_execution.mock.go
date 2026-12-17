@@ -510,6 +510,45 @@ func (c *MockTaskExecutionRepositoryGetByIDCall) DoAndReturn(f func(context.Cont
 	return c
 }
 
+// GetExecutionForInput mocks base method.
+func (m *MockTaskExecutionRepository) GetExecutionForInput(ctx context.Context, id int64, requestID string) (domain.TaskExecution, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetExecutionForInput", ctx, id, requestID)
+	ret0, _ := ret[0].(domain.TaskExecution)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetExecutionForInput indicates an expected call of GetExecutionForInput.
+func (mr *MockTaskExecutionRepositoryMockRecorder) GetExecutionForInput(ctx, id, requestID any) *MockTaskExecutionRepositoryGetExecutionForInputCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetExecutionForInput", reflect.TypeOf((*MockTaskExecutionRepository)(nil).GetExecutionForInput), ctx, id, requestID)
+	return &MockTaskExecutionRepositoryGetExecutionForInputCall{Call: call}
+}
+
+// MockTaskExecutionRepositoryGetExecutionForInputCall wrap *gomock.Call
+type MockTaskExecutionRepositoryGetExecutionForInputCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockTaskExecutionRepositoryGetExecutionForInputCall) Return(arg0 domain.TaskExecution, arg1 error) *MockTaskExecutionRepositoryGetExecutionForInputCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockTaskExecutionRepositoryGetExecutionForInputCall) Do(f func(context.Context, int64, string) (domain.TaskExecution, error)) *MockTaskExecutionRepositoryGetExecutionForInputCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockTaskExecutionRepositoryGetExecutionForInputCall) DoAndReturn(f func(context.Context, int64, string) (domain.TaskExecution, error)) *MockTaskExecutionRepositoryGetExecutionForInputCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // HasNonTerminalByTaskID mocks base method.
 func (m *MockTaskExecutionRepository) HasNonTerminalByTaskID(ctx context.Context, taskID int64) (bool, error) {
 	m.ctrl.T.Helper()

@@ -9,22 +9,17 @@ import (
 // ParameterKeyArgs 是外部预览和工作流协议约定的统一脚本入参 Key。
 const ParameterKeyArgs = "args"
 
-// MergeParameterDefaults 将 Runner 默认参数转换为执行协议使用的字符串，并应用本次覆盖值。
-// 调用方显式传入的空字符串也会保留，用于清除 Runner 默认值。
-func MergeParameterDefaults(defaults map[string]json.RawMessage,
-	overrides map[string]string) (map[string]string, error) {
-	merged := make(map[string]string, len(defaults)+len(overrides))
+// ParameterDefaultValues 将 Runner 默认参数转换为执行协议使用的字符串。
+func ParameterDefaultValues(defaults map[string]json.RawMessage) (map[string]string, error) {
+	values := make(map[string]string, len(defaults))
 	for key, raw := range defaults {
 		value, err := ParameterDefaultValue(raw)
 		if err != nil {
-			return nil, fmt.Errorf("Runner 默认参数 %s 非法: %w", key, err)
+			return nil, fmt.Errorf("runner 默认参数 %s 非法: %w", key, err)
 		}
-		merged[key] = value
+		values[key] = value
 	}
-	for key, value := range overrides {
-		merged[key] = value
-	}
-	return merged, nil
+	return values, nil
 }
 
 // ParameterDefaultValue 把结构化 JSON 值转换为现有 Handler 参数协议使用的字符串。
