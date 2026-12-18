@@ -13,10 +13,9 @@ import (
 	"github.com/Duke1616/etask/pkg/cryptox"
 	"github.com/ecodeclub/ekit/slice"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 )
 
-var _ ginx.Handler = &Handler{}
+var _ capability.PrivateRouteHandler = &Handler{}
 
 type Handler struct {
 	svc runnerSvc.Service
@@ -30,42 +29,36 @@ func NewHandler(svc runnerSvc.Service) *Handler {
 	}
 }
 
-func (h *Handler) PublicRoutes(_ *gin.Engine) {
-}
-
-func (h *Handler) IdentifyRoutes(_ *gin.Engine) {
-}
-
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/runner")
-	g.POST("/register", h.Define("注册执行单元", "add").
-		Bind(ginx.B[RegisterRunnerReq](h.Register)),
+	g.POST("/register", h.Define("注册执行单元", "add"),
+		ginx.B[RegisterRunnerReq](h.Register),
 	)
 	g.POST("/list", h.Define("执行单元列表", "view").
-		Needs(permission.Runner.Ids, permission.Codebook.ViewRunners, permission.Runner.ViewExcludeCodebookId).
-		Bind(ginx.B[ListRunnerReq](h.List)),
+		Needs(permission.Runner.Ids, permission.Codebook.ViewRunners, permission.Runner.ViewExcludeCodebookId),
+		ginx.B[ListRunnerReq](h.List),
 	)
-	g.GET("/detail/:id", h.Define("执行单元详情", "get").
-		Bind(ginx.W(h.Detail)),
+	g.GET("/detail/:id", h.Define("执行单元详情", "get"),
+		ginx.W(h.Detail),
 	)
 	g.POST("/update", h.Define("更新执行单元", "edit").
-		Needs(permission.Runner.Get).
-		Bind(ginx.B[UpdateRunnerReq](h.Update)),
+		Needs(permission.Runner.Get),
+		ginx.B[UpdateRunnerReq](h.Update),
 	)
-	g.DELETE("/delete/:id", h.Define("删除执行单元", "delete").
-		Bind(ginx.W(h.Delete)),
+	g.DELETE("/delete/:id", h.Define("删除执行单元", "delete"),
+		ginx.W(h.Delete),
 	)
 	g.POST("/list/by_ids", h.Define("批量查询执行单元", "ids").
-		NoSync().
-		Bind(ginx.B[ListRunnerByIDsReq](h.ListByIDs)),
+		NoSync(),
+		ginx.B[ListRunnerByIDsReq](h.ListByIDs),
 	)
 	g.GET("/list/:codebook_id", h.For(model.Codebook).Define("当前绑定执行单元", "view_runners").
-		NoSync().
-		Bind(ginx.W(h.ListByCodebookID)),
+		NoSync(),
+		ginx.W(h.ListByCodebookID),
 	)
 	g.POST("/list/exclude_codebook_id", h.Define("复用执行单元", "view_exclude_codebook_id").
-		NoSync().
-		Bind(ginx.B[ListExcludeCodebookIDReq](h.ListExcludeCodebookID)),
+		NoSync(),
+		ginx.B[ListExcludeCodebookIDReq](h.ListExcludeCodebookID),
 	)
 }
 

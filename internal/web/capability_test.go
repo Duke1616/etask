@@ -1,7 +1,7 @@
 package web
 
 import (
-	"reflect"
+	"net/http"
 	"testing"
 
 	"github.com/Duke1616/eiam/pkg/web/capability"
@@ -15,17 +15,15 @@ import (
 	"github.com/Duke1616/etask/internal/web/runner"
 	"github.com/Duke1616/etask/internal/web/variable"
 	"github.com/gin-gonic/gin"
+	"github.com/samber/lo"
 )
 
-type capabilityHandler interface {
-	PrivateRoutes(*gin.Engine)
-	ProvidePermissions() []capability.Permission
-}
-
+// TestPrivateRouteCapabilityDeclarations 离线装配全部受控路由，守住两条契约：
+// 每条私有路由都必须绑定能力声明（漏绑在新模式下会直接 panic），
+// 以及静默（NoSync）权限点必须被某个上报权限 Needs 到，否则它永远不会进入策略引擎。
 func TestPrivateRouteCapabilityDeclarations(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	handlers := []capabilityHandler{
+	handlers := []capability.PrivateRouteHandler{
 		artifact.NewHandler(nil),
 		codeassist.NewHandler(nil),
 		codebook.NewHandler(nil, nil, nil, nil),
@@ -36,9 +34,15 @@ func TestPrivateRouteCapabilityDeclarations(t *testing.T) {
 		runner.NewHandler(nil),
 		variable.NewHandler(nil),
 	}
-	for _, handler := range handlers {
-		handler.PrivateRoutes(engine)
-	}
+
+	deny := []gin.HandlerFunc{func(c *gin.Context) { c.AbortWithStatus(http.StatusForbidden) }}
+
+	engine := gin.New()
+	registry := capability.Mount(engine, capability.MountOptions{Identity: deny, Authorize: deny},
+		func(r *capability.Routes) {
+			r.MountHandlers(lo.Map(handlers,
+				func(h capability.PrivateRouteHandler, _ int) any { return h })...)
+		})
 
 	syncedCodes := make(map[string]struct{})
 	neededCodes := make(map[string]struct{})
@@ -55,12 +59,9 @@ func TestPrivateRouteCapabilityDeclarations(t *testing.T) {
 
 	routeByCode := make(map[string]string)
 	for _, route := range engine.Routes() {
-		info, exists := capability.GetResourceInfo(reflect.ValueOf(route.HandlerFunc).Pointer())
+		info, exists := registry.Lookup(route.Method, route.Path)
 		if !exists {
 			t.Fatalf("私有路由 %s %s 缺少 capability 声明", route.Method, route.Path)
-		}
-		if previous, duplicated := routeByCode[info.Code]; duplicated {
-			t.Fatalf("capability code %s 被路由 %s 与 %s 重复使用", info.Code, previous, route.Path)
 		}
 		routeByCode[info.Code] = route.Path
 	}

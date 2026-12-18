@@ -37,44 +37,12 @@ func InitGinWebServer(mdls []gin.HandlerFunc, sdk *sdk.SDK,
 	server.Engine.ContextWithFallback = true
 	server.Use(mdls...)
 
-	// 注册公开路由
-	taskHdl.PublicRoutes(server.Engine)
-	codebookHdl.PublicRoutes(server.Engine)
-	artifactHdl.PublicRoutes(server.Engine)
-	codeassistHdl.PublicRoutes(server.Engine)
-	previewHdl.PublicRoutes(server.Engine)
-	runnerHdl.PublicRoutes(server.Engine)
-	variableHdl.PublicRoutes(server.Engine)
-	poolAdminHdl.PublicRoutes(server.Engine)
-	resourceHdl.PublicRoutes(server.Engine)
-
-	// 登录检查
-	server.Use(sdk.CheckLogin())
-
-	// 需要登陆校验的接口
-	taskHdl.IdentifyRoutes(server.Engine)
-	codebookHdl.IdentifyRoutes(server.Engine)
-	artifactHdl.IdentifyRoutes(server.Engine)
-	codeassistHdl.IdentifyRoutes(server.Engine)
-	previewHdl.IdentifyRoutes(server.Engine)
-	runnerHdl.IdentifyRoutes(server.Engine)
-	variableHdl.IdentifyRoutes(server.Engine)
-	poolAdminHdl.IdentifyRoutes(server.Engine)
-	resourceHdl.IdentifyRoutes(server.Engine)
-
-	// 权限策略检查
-	server.Use(sdk.CheckPolicy())
-
-	// 注册私有路由
-	taskHdl.PrivateRoutes(server.Engine)
-	codebookHdl.PrivateRoutes(server.Engine)
-	artifactHdl.PrivateRoutes(server.Engine)
-	codeassistHdl.PrivateRoutes(server.Engine)
-	previewHdl.PrivateRoutes(server.Engine)
-	runnerHdl.PrivateRoutes(server.Engine)
-	variableHdl.PrivateRoutes(server.Engine)
-	poolAdminHdl.PrivateRoutes(server.Engine)
-	resourceHdl.PrivateRoutes(server.Engine)
+	// 登录闸与能力判定闸由 SDK 按 Public / Identity / Authorized 三层统一挂载，
+	// 受控路由漏绑能力时启动即 panic，不再静默放行
+	routes := sdk.MountRoutes(server.Engine, func(r *capability.Routes) {
+		r.MountHandlers(taskHdl, codebookHdl, artifactHdl, codeassistHdl, previewHdl,
+			runnerHdl, variableHdl, poolAdminHdl, resourceHdl)
+	})
 
 	// 异步启动 EIAM 资产注册控制器
 	go func() {
@@ -83,7 +51,7 @@ func InitGinWebServer(mdls []gin.HandlerFunc, sdk *sdk.SDK,
 
 		if err := s.WithOption(
 			capability.WithPermissions(providers...),
-			capability.WithRouter(server.Engine),
+			capability.WithRouteRegistry(routes),
 		).Sync(context.Background()); err != nil {
 			elog.Error("EIAM 资产注册控制器启动失败", elog.FieldErr(err))
 		}

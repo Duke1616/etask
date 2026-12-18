@@ -7,11 +7,10 @@ import (
 	"github.com/Duke1616/etask/internal/domain"
 	poolSvc "github.com/Duke1616/etask/internal/service/pool"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
 
-var _ ginx.Handler = &Handler{}
+var _ capability.PrivateRouteHandler = &Handler{}
 
 type Handler struct {
 	catalogSvc poolSvc.CatalogService
@@ -25,17 +24,11 @@ func NewHandler(catalogSvc poolSvc.CatalogService) *Handler {
 	}
 }
 
-func (h *Handler) PublicRoutes(_ *gin.Engine) {
-}
-
-func (h *Handler) IdentifyRoutes(_ *gin.Engine) {
-}
-
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/resource")
 
-	g.GET("/list", h.Define("执行资源列表", "view").
-		Bind(ginx.B[ListReq](h.List)),
+	g.GET("/list", h.Define("执行资源列表", "view"),
+		ginx.B[ListReq](h.List),
 	)
 }
 

@@ -20,12 +20,11 @@ import (
 	"github.com/Duke1616/etask/pkg/grpc/interceptors/bizid"
 	"github.com/ecodeclub/ekit/slice"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
 )
 
-var _ ginx.Handler = &Handler{}
+var _ capability.PrivateRouteHandler = &Handler{}
 
 type Handler struct {
 	svc         task.Service
@@ -35,12 +34,6 @@ type Handler struct {
 	events      *sse.Hubs
 	capability.IRegistry
 }
-
-func (h *Handler) PublicRoutes(_ *gin.Engine) {
-
-}
-
-func (h *Handler) IdentifyRoutes(_ *gin.Engine) {}
 
 func NewHandler(svc task.Service, logSvc task.LogService, execSvc task.ExecutionService,
 	events *sse.Hubs, termination terminationSvc.Service) *Handler {
@@ -54,71 +47,71 @@ func NewHandler(svc task.Service, logSvc task.LogService, execSvc task.Execution
 	}
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/manager")
 	// --- 实时事件流 ---
 	// 流式接口统一收敛到 /api/streams/<module>/，便于网关按稳定前缀应用 SSE 策略。
 	streams := server.Group("/api/streams/manager")
 	streams.GET("/task-events", h.Define("订阅任务状态事件", "task_events").
-		NoSync().
-		Bind(ginx.W(h.StreamEvents)),
+		NoSync(),
+		ginx.W(h.StreamEvents),
 	)
 	streams.GET("/tasks/:id/executions", h.Define("订阅任务执行事件", "execution_events").
-		NoSync().
-		Bind(ginx.W(h.StreamTaskExecutions)),
+		NoSync(),
+		ginx.W(h.StreamTaskExecutions),
 	)
 	streams.GET("/executions/:id/logs", h.Define("查看执行日志流", "execution_logs").
-		NoSync().
-		Bind(ginx.W(h.StreamExecutionLogs)),
+		NoSync(),
+		ginx.W(h.StreamExecutionLogs),
 	)
 
 	// --- 任务管理 ---
-	g.POST("/create", h.Define("创建任务", "add").
-		Bind(ginx.B[CreateTaskReq](h.Create)),
+	g.POST("/create", h.Define("创建任务", "add"),
+		ginx.B[CreateTaskReq](h.Create),
 	)
 	g.POST("/update", h.Define("更新任务", "edit").
-		Needs(permission.Manager.Get).
-		Bind(ginx.B[UpdateTaskReq](h.Update)),
+		Needs(permission.Manager.Get),
+		ginx.B[UpdateTaskReq](h.Update),
 	)
 	g.POST("/list", h.Define("任务列表", "view").
-		Needs(permission.Manager.TaskEvents).
-		Bind(ginx.B[PageReq](h.List)),
+		Needs(permission.Manager.TaskEvents),
+		ginx.B[PageReq](h.List),
 	)
-	g.GET("/detail/:id", h.Define("任务详情", "get").
-		Bind(ginx.W(h.Detail)),
+	g.GET("/detail/:id", h.Define("任务详情", "get"),
+		ginx.W(h.Detail),
 	)
 	g.DELETE("/delete/:id", h.Define("删除任务", "delete").
-		Needs(permission.Manager.Get).
-		Bind(ginx.W(h.Delete)),
+		Needs(permission.Manager.Get),
+		ginx.W(h.Delete),
 	)
 
 	// --- 执行监控 ---
 	g.POST("/logs", h.Define("任务日志", "logs").
-		Needs(permission.Manager.Executions, permission.Manager.ExecutionLogs).
-		Bind(ginx.B[GetLogsReq](h.GetLogs)),
+		Needs(permission.Manager.Executions, permission.Manager.ExecutionLogs),
+		ginx.B[GetLogsReq](h.GetLogs),
 	)
 
 	g.POST("/executions", h.Define("执行记录", "executions").
-		Needs(permission.Manager.View, permission.Manager.ExecutionEvents).
-		Bind(ginx.B[ListExecutionsReq](h.ListExecutions)),
+		Needs(permission.Manager.View, permission.Manager.ExecutionEvents),
+		ginx.B[ListExecutionsReq](h.ListExecutions),
 	)
 	g.GET("/executions/:id/parameters", h.Define("执行参数", "execution_parameters").
-		Needs(permission.Manager.Executions).
-		Bind(ginx.W(h.ExecutionParameters)),
+		Needs(permission.Manager.Executions),
+		ginx.W(h.ExecutionParameters),
 	)
 	g.POST("/executions/:id/terminate", h.Define("终止执行", "terminate").
-		Needs(permission.Manager.Executions).
-		Bind(ginx.B[TerminateExecutionReq](h.TerminateExecution)),
+		Needs(permission.Manager.Executions),
+		ginx.B[TerminateExecutionReq](h.TerminateExecution),
 	)
 
 	// --- 任务控制 ---
 	g.POST("/stop/:id", h.Define("停止任务", "stop").
-		Needs(permission.Manager.Get).
-		Bind(ginx.W(h.Stop)),
+		Needs(permission.Manager.Get),
+		ginx.W(h.Stop),
 	)
 	g.POST("/run", h.Define("运行任务", "start").
-		Needs(permission.Manager.Get).
-		Bind(ginx.B[RunTaskReq](h.Run)),
+		Needs(permission.Manager.Get),
+		ginx.B[RunTaskReq](h.Run),
 	)
 }
 

@@ -16,7 +16,7 @@ import (
 
 const streamHeartbeatInterval = 15 * time.Second
 
-var _ ginx.Handler = (*Handler)(nil)
+var _ capability.PrivateRouteHandler = (*Handler)(nil)
 
 // Handler 提供 Codebook AI 对话和候选代码接口。
 type Handler struct {
@@ -32,27 +32,24 @@ func NewHandler(svc codeassistSvc.Service) *Handler {
 	}
 }
 
-func (h *Handler) PublicRoutes(_ *gin.Engine)   {}
-func (h *Handler) IdentifyRoutes(_ *gin.Engine) {}
-
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/code-assist")
-	g.POST("/conversation/create", h.Define("创建 AI 会话", "add_conversation").
-		Bind(ginx.B[CreateConversationReq](h.CreateConversation)))
+	g.POST("/conversation/create", h.Define("创建 AI 会话", "add_conversation"),
+		ginx.B[CreateConversationReq](h.CreateConversation))
 	g.POST("/conversation/list", h.Define("AI 会话列表", "view").
-		Needs(permission.CodeAssist.GetConversation).
-		Bind(ginx.B[ListConversationsReq](h.ListConversations)))
+		Needs(permission.CodeAssist.GetConversation),
+		ginx.B[ListConversationsReq](h.ListConversations))
 	g.POST("/conversation/detail", h.Define("AI 会话详情", "get_conversation").
-		NoSync().
-		Bind(ginx.B[ConversationDetailReq](h.ConversationDetail)))
+		NoSync(),
+		ginx.B[ConversationDetailReq](h.ConversationDetail))
 	g.POST("/change-set/apply", h.Define("应用 AI 项目变更", "apply_change_set").
-		Needs(permission.Codebook.Add, permission.Codebook.AddVersion, permission.Codebook.UseVersion).
-		Bind(ginx.B[ApplyChangeSetReq](h.ApplyChangeSet)))
+		Needs(permission.Codebook.Add, permission.Codebook.AddVersion, permission.Codebook.UseVersion),
+		ginx.B[ApplyChangeSetReq](h.ApplyChangeSet))
 
 	// 流式接口统一收敛到 /api/streams/<module>/，便于网关按稳定前缀应用 SSE 策略。
 	streams := server.Group("/api/streams/code-assist")
-	streams.POST("/message", h.Define("发送 AI 消息", "chat").
-		Bind(ginx.B[ChatReq](h.StreamChat)))
+	streams.POST("/message", h.Define("发送 AI 消息", "chat"),
+		ginx.B[ChatReq](h.StreamChat))
 }
 
 func (h *Handler) CreateConversation(ctx *ginx.Context,

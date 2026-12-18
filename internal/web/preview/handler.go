@@ -7,10 +7,9 @@ import (
 	"github.com/Duke1616/etask/pkg/contract/permission"
 	"github.com/ecodeclub/ekit/slice"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 )
 
-var _ ginx.Handler = &Handler{}
+var _ capability.PrivateRouteHandler = &Handler{}
 
 type Handler struct {
 	svc previewSvc.Service
@@ -25,25 +24,19 @@ func NewHandler(svc previewSvc.Service) *Handler {
 	}
 }
 
-// PublicRoutes 注册无需登录的公开路由。
-func (h *Handler) PublicRoutes(_ *gin.Engine) {}
-
-// IdentifyRoutes 注册只要求登录的路由。
-func (h *Handler) IdentifyRoutes(_ *gin.Engine) {}
-
 // PrivateRoutes 注册需要权限校验的试运行路由。
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/codebook/preview")
-	g.POST("/run", h.Define("执行脚本试运行", "run").
-		Bind(ginx.B[RunReq](h.Run)),
+	g.POST("/run", h.Define("执行脚本试运行", "run"),
+		ginx.B[RunReq](h.Run),
 	)
 	g.POST("/status", h.Define("查看试运行", "view").
-		Needs(permission.Preview.ViewLogs).
-		Bind(ginx.B[StatusReq](h.Status)),
+		Needs(permission.Preview.ViewLogs),
+		ginx.B[StatusReq](h.Status),
 	)
 	g.POST("/logs", h.Define("查看试运行日志", "view_logs").
-		NoSync().
-		Bind(ginx.B[LogsReq](h.Logs)),
+		NoSync(),
+		ginx.B[LogsReq](h.Logs),
 	)
 }
 

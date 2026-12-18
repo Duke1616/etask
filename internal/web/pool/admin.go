@@ -7,17 +7,15 @@ import (
 
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/web/capability"
-	"github.com/Duke1616/eiam/pkg/web/middleware"
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/internal/repository"
 	poolSvc "github.com/Duke1616/etask/internal/service/pool"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
 
-var _ ginx.Handler = &AdminHandler{}
+var _ capability.PrivateRouteHandler = &AdminHandler{}
 
 type AdminHandler struct {
 	bindingSvc poolSvc.BindingService
@@ -34,33 +32,27 @@ func NewAdminHandler(bindingSvc poolSvc.BindingService, catalogSvc poolSvc.Catal
 	}
 }
 
-func (h *AdminHandler) PublicRoutes(_ *gin.Engine) {
-}
-
-func (h *AdminHandler) IdentifyRoutes(_ *gin.Engine) {
-}
-
-func (h *AdminHandler) PrivateRoutes(server *gin.Engine) {
+func (h *AdminHandler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/execution-pool/admin")
 
-	g.POST("/list", h.Define("资源池管理列表", "admin_view").
-		Bind(ginx.B[ListPoolsReq](h.ListPools)),
+	g.POST("/list", h.Define("资源池管理列表", "admin_view"),
+		ginx.B[ListPoolsReq](h.ListPools),
 	)
 	g.POST("/bindings/list", h.Define("资源池绑定管理列表", "admin_bindings_view").
-		Needs("iam:tenant:view_by_ids").
-		Bind(middleware.BTO[ListBindingsReq](h.ListBindings)),
+		Needs("iam:tenant:view_by_ids"),
+		ginx.B[ListBindingsReq](h.ListBindings), capability.WithTenantOverride(),
 	)
-	g.POST("/bindings/bind", h.Define("管理绑定资源池", "admin_bind").
-		Bind(middleware.BTO[BindReq](h.Bind)),
+	g.POST("/bindings/bind", h.Define("管理绑定资源池", "admin_bind"),
+		ginx.B[BindReq](h.Bind), capability.WithTenantOverride(),
 	)
-	g.DELETE("/bindings/unbind", h.Define("管理解绑资源池", "admin_unbind").
-		Bind(middleware.BTO[BindingKeyReq](h.Unbind)),
+	g.DELETE("/bindings/unbind", h.Define("管理解绑资源池", "admin_unbind"),
+		ginx.B[BindingKeyReq](h.Unbind), capability.WithTenantOverride(),
 	)
-	g.POST("/bindings/enable", h.Define("管理启用资源池绑定", "admin_enable").
-		Bind(middleware.BTO[BindingKeyReq](h.Enable)),
+	g.POST("/bindings/enable", h.Define("管理启用资源池绑定", "admin_enable"),
+		ginx.B[BindingKeyReq](h.Enable), capability.WithTenantOverride(),
 	)
-	g.POST("/bindings/disable", h.Define("管理禁用资源池绑定", "admin_disable").
-		Bind(middleware.BTO[BindingKeyReq](h.Disable)),
+	g.POST("/bindings/disable", h.Define("管理禁用资源池绑定", "admin_disable"),
+		ginx.B[BindingKeyReq](h.Disable), capability.WithTenantOverride(),
 	)
 }
 

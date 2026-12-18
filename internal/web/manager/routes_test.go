@@ -1,8 +1,10 @@
 package manager
 
 import (
+	"net/http"
 	"testing"
 
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -10,7 +12,12 @@ import (
 func TestPrivateRoutesUseStableStreamPrefix(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	NewHandler(nil, nil, nil, nil, nil).PrivateRoutes(router)
+	handler := NewHandler(nil, nil, nil, nil, nil)
+	deny := func(c *gin.Context) { c.AbortWithStatus(http.StatusForbidden) }
+	capability.Mount(router, capability.MountOptions{
+		Identity:  []gin.HandlerFunc{deny},
+		Authorize: []gin.HandlerFunc{deny},
+	}, func(r *capability.Routes) { handler.PrivateRoutes(r.Private(handler)) })
 
 	routes := make(map[string]string)
 	for _, route := range router.Routes() {

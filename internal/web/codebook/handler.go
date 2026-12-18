@@ -10,11 +10,10 @@ import (
 	codebookSvc "github.com/Duke1616/etask/internal/service/codebook"
 	"github.com/Duke1616/etask/pkg/contract/permission"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
 
-var _ ginx.Handler = &Handler{}
+var _ capability.PrivateRouteHandler = &Handler{}
 
 type Handler struct {
 	svc       codebookSvc.Service
@@ -35,116 +34,110 @@ func NewHandler(svc codebookSvc.Service, workspace codebookSvc.WorkspaceService,
 	}
 }
 
-func (h *Handler) PublicRoutes(_ *gin.Engine) {
-}
-
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/codebook")
 	g.POST("/create", h.Define("创建模板", "add").
-		Needs(permission.Codebook.Import).
-		Bind(ginx.B[CreateReq](h.Create)),
+		Needs(permission.Codebook.Import),
+		ginx.B[CreateReq](h.Create),
 	)
 	g.POST("/children", h.Define("代码资源子节点", "children").
-		NoSync().
-		Bind(ginx.B[ChildrenReq](h.Children)),
+		NoSync(),
+		ginx.B[ChildrenReq](h.Children),
 	)
 	g.GET("/tree/:project_id", h.Define("代码资源树", "view_tree").
-		Needs(permission.Codebook.Children).
-		Bind(ginx.W(h.Tree)),
+		Needs(permission.Codebook.Children),
+		ginx.W(h.Tree),
 	)
-	g.POST("/workspace/file", h.Define("读取制品文件", "view_workspace_tree").
-		Bind(ginx.B[WorkspaceFileReq](h.WorkspaceFile)),
+	g.POST("/workspace/file", h.Define("读取制品文件", "view_workspace_tree"),
+		ginx.B[WorkspaceFileReq](h.WorkspaceFile),
 	)
 	g.GET("/detail/:id", h.Define("模板详情", "get").
-		Needs(permission.Codebook.Download).
-		Bind(ginx.W(h.Detail)),
+		Needs(permission.Codebook.Download),
+		ginx.W(h.Detail),
 	)
-	g.POST("/update", h.Define("更新模板", "edit").
-		Bind(ginx.B[UpdateReq](h.Update)),
+	g.POST("/update", h.Define("更新模板", "edit"),
+		ginx.B[UpdateReq](h.Update),
 	)
 	g.POST("/rename", h.Define("重命名模板", "rename").
-		Needs(permission.Codebook.Edit).
-		Bind(ginx.B[RenameReq](h.Rename)),
+		Needs(permission.Codebook.Edit),
+		ginx.B[RenameReq](h.Rename),
 	)
-	g.POST("/sort", h.Define("模板排序", "sort").
-		Bind(ginx.B[SortReq](h.Sort)),
+	g.POST("/sort", h.Define("模板排序", "sort"),
+		ginx.B[SortReq](h.Sort),
 	)
 	g.POST("/import", h.Define("导入项目文件", "import").
-		NoSync().
-		Bind(ginx.W(h.Import)),
+		NoSync(),
+		ginx.W(h.Import),
 	)
 	g.GET("/file/:id/download", h.Define("下载项目文件", "download").
-		NoSync().
-		Bind(ginx.W(h.Download)),
+		NoSync(),
+		ginx.W(h.Download),
 	)
-	g.DELETE("/delete/:id", h.Define("删除脚本模板", "delete").
-		Bind(ginx.W(h.Delete)),
+	g.DELETE("/delete/:id", h.Define("删除脚本模板", "delete"),
+		ginx.W(h.Delete),
 	)
 
 	vg := g.Group("/version")
 	vg.POST("/create", h.Define("创建版本", "add_version").
-		Group("脚本引擎/版本管理").
-		Bind(ginx.B[CreateVersionReq](h.CreateVersion)),
+		Group("脚本引擎/版本管理"),
+		ginx.B[CreateVersionReq](h.CreateVersion),
 	)
 	vg.POST("/list", h.Define("版本列表", "view_version").
-		Group("脚本引擎/版本管理").
-		Bind(ginx.B[ListVersionsReq](h.ListVersions)),
+		Group("脚本引擎/版本管理"),
+		ginx.B[ListVersionsReq](h.ListVersions),
 	)
 	vg.GET("/detail/:id", h.Define("版本详情", "get_version").
-		Group("脚本引擎/版本管理").
-		Bind(ginx.W(h.VersionDetail)),
+		Group("脚本引擎/版本管理"),
+		ginx.W(h.VersionDetail),
 	)
 	vg.POST("/use", h.Define("使用版本", "use_version").
-		Group("脚本引擎/版本管理").
-		Bind(ginx.B[UseVersionReq](h.UseVersion)),
+		Group("脚本引擎/版本管理"),
+		ginx.B[UseVersionReq](h.UseVersion),
 	)
 
 	// 项目路由
 	pg := g.Group("/project")
 	pg.POST("/create", h.Define("创建项目", "add_project").
-		Group("脚本引擎/项目管理").
-		Bind(ginx.B[CreateProjectReq](h.CreateProject)),
+		Group("脚本引擎/项目管理"),
+		ginx.B[CreateProjectReq](h.CreateProject),
 	)
 	pg.POST("/list", h.Define("项目列表", "view_project").
 		Group("脚本引擎/项目管理").
-		Needs(permission.Codebook.GetProject, permission.Codebook.ReferenceProjects).
-		Bind(ginx.B[ListProjectsReq](h.ListProject)),
+		Needs(permission.Codebook.GetProject, permission.Codebook.ReferenceProjects),
+		ginx.B[ListProjectsReq](h.ListProject),
 	)
 	pg.GET("/detail/:id", h.Define("项目详情", "get_project").
 		Group("脚本引擎/项目管理").
-		NoSync().
-		Bind(ginx.W(h.ProjectDetail)),
+		NoSync(),
+		ginx.W(h.ProjectDetail),
 	)
 	pg.POST("/references", h.Define("可引用项目列表", "reference_projects").
 		Group("脚本引擎/项目管理").
-		NoSync().
-		Bind(ginx.B[ListReferenceProjectsReq](h.ListReferenceProjects)),
+		NoSync(),
+		ginx.B[ListReferenceProjectsReq](h.ListReferenceProjects),
 	)
 	pg.POST("/update", h.Define("更新项目", "edit_project").
-		Group("脚本引擎/项目管理").
-		Bind(ginx.B[UpdateProjectReq](h.UpdateProject)),
+		Group("脚本引擎/项目管理"),
+		ginx.B[UpdateProjectReq](h.UpdateProject),
 	)
 	pg.POST("/archive/:id", h.Define("归档项目", "delete_project").
-		Group("脚本引擎/项目管理").
-		Bind(ginx.W(h.ArchiveProject)),
+		Group("脚本引擎/项目管理"),
+		ginx.W(h.ArchiveProject),
 	)
 	pg.POST("/restore/:id", h.Define("恢复项目", "restore_project").
-		Group("脚本引擎/项目管理").
-		Bind(ginx.W(h.RestoreProject)),
+		Group("脚本引擎/项目管理"),
+		ginx.W(h.RestoreProject),
 	)
 	pg.GET("/delete-impact/:id", h.Define("项目删除影响", "project_delete_impact").
 		Group("脚本引擎/项目管理").
-		NoSync().
-		Bind(ginx.W(h.ProjectDeleteImpact)),
+		NoSync(),
+		ginx.W(h.ProjectDeleteImpact),
 	)
 	pg.DELETE("/delete/:id", h.Define("删除项目", "purge_project").
 		Group("脚本引擎/项目管理").
-		Needs(permission.Codebook.ProjectDeleteImpact).
-		Bind(ginx.B[ProjectDeleteReq](h.DeleteProject)),
+		Needs(permission.Codebook.ProjectDeleteImpact),
+		ginx.B[ProjectDeleteReq](h.DeleteProject),
 	)
-}
-
-func (h *Handler) IdentifyRoutes(_ *gin.Engine) {
 }
 
 func (h *Handler) Create(ctx *ginx.Context, req CreateReq) (ginx.Result, error) {

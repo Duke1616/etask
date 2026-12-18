@@ -9,11 +9,10 @@ import (
 	artifactSvc "github.com/Duke1616/etask/internal/service/artifact"
 	"github.com/Duke1616/etask/pkg/contract/permission"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
 
-var _ ginx.Handler = &Handler{}
+var _ capability.PrivateRouteHandler = &Handler{}
 
 type Handler struct {
 	svc artifactSvc.Service
@@ -27,25 +26,21 @@ func NewHandler(svc artifactSvc.Service) *Handler {
 	}
 }
 
-func (h *Handler) PublicRoutes(_ *gin.Engine) {}
-
-func (h *Handler) IdentifyRoutes(_ *gin.Engine) {}
-
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/artifact")
-	g.POST("/publish", h.Define("发布制品", "publish").
-		Bind(ginx.B[PublishReq](h.Publish)),
+	g.POST("/publish", h.Define("发布制品", "publish"),
+		ginx.B[PublishReq](h.Publish),
 	)
 	g.POST("/list", h.Define("制品发布记录", "view").
-		Needs(permission.Artifact.Status).
-		Bind(ginx.B[ListReq](h.List)),
+		Needs(permission.Artifact.Status),
+		ginx.B[ListReq](h.List),
 	)
-	g.POST("/activate", h.Define("切换制品", "activate").
-		Bind(ginx.B[ActivateReq](h.Activate)),
+	g.POST("/activate", h.Define("切换制品", "activate"),
+		ginx.B[ActivateReq](h.Activate),
 	)
 	g.POST("/status", h.Define("制品状态", "status").
-		NoSync().
-		Bind(ginx.B[StatusReq](h.Status)),
+		NoSync(),
+		ginx.B[StatusReq](h.Status),
 	)
 }
 

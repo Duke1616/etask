@@ -79,7 +79,7 @@ sequenceDiagram
 
 ## 核心技术栈
 
-- **服务开发**：Go 1.25+、[Ego](https://github.com/gotomicro/ego)、gRPC、Gin
+- **服务开发**：Go 1.27+、[Ego](https://github.com/gotomicro/ego)、gRPC、Gin
 - **数据持久化**：MySQL、Goose
 - **协调与缓存**：Redis、Etcd
 - **消息总线**：Kafka

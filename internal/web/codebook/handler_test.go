@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
 	codebookSvc "github.com/Duke1616/etask/internal/service/codebook"
@@ -89,7 +90,11 @@ func TestToWorkspaceNodesIncludesTimes(t *testing.T) {
 func TestProjectAuxiliaryRoutesReuseProjectPermissions(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	handler := NewHandler(nil, nil, nil, nil)
-	handler.PrivateRoutes(gin.New())
+	deny := func(c *gin.Context) { c.AbortWithStatus(http.StatusForbidden) }
+	capability.Mount(gin.New(), capability.MountOptions{
+		Identity:  []gin.HandlerFunc{deny},
+		Authorize: []gin.HandlerFunc{deny},
+	}, func(r *capability.Routes) { handler.PrivateRoutes(r.Private(handler)) })
 
 	internalCodes := []string{
 		"task:codebook:import",
