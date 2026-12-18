@@ -201,8 +201,8 @@ func (repo *runnerRepository) listEffectiveVariables(ctx context.Context, runner
 			source = domain.InputSourceRunnerVariable
 		}
 		items = append(items, domain.ExecutionVariable{
-			RunnerVariable: domain.RunnerVariable{Key: row.Key, Value: row.Value, Secret: row.Secret},
-			Origin:         domain.InputOrigin{Source: source},
+			Key: row.Key, Value: row.Value, Secret: row.Secret,
+			Origin: domain.InputOrigin{Source: source},
 		})
 	}
 	merged := domain.MergeExecutionVariables(items)

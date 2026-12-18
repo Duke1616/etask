@@ -200,8 +200,7 @@ type agentRunInput struct {
 func (s *service) buildToolRegistry(input agentRunInput) *harness.ToolRegistry {
 	budget := &workspaceReadBudget{files: make(map[string]int)}
 	wrapToolErr := func(err error) error {
-		var toolErr *workspaceToolError
-		if errors.As(err, &toolErr) {
+		if toolErr, ok := errors.AsType[*workspaceToolError](err); ok {
 			return &tools.RecoverableError{Err: toolErr}
 		}
 		return err

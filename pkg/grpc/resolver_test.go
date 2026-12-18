@@ -52,8 +52,8 @@ func TestExecutorResolverClearsAddressesWhenRegistryIsEmpty(t *testing.T) {
 func TestExecutorResolverCloseCancelsContextSubscription(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	registryStub := &contextResolverRegistryStub{
-		resolverRegistryStub: resolverRegistryStub{events: make(chan registry.Event)},
-		contexts:             make(chan context.Context, 1),
+		events:   make(chan registry.Event),
+		contexts: make(chan context.Context, 1),
 	}
 	r := &executorResolver{
 		registry: registryStub, close: make(chan struct{}),

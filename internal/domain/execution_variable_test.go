@@ -23,8 +23,8 @@ func TestExecutionVariableSnapshotCompatibility(t *testing.T) {
 			var set ExecutionVariableSet
 			require.NoError(t, json.Unmarshal([]byte(tc.raw), &set))
 			require.Equal(t, []ExecutionVariable{{
-				RunnerVariable: RunnerVariable{Key: "TOKEN", Value: "fake-ciphertext", Secret: true},
-				Origin:         tc.origin,
+				Key: "TOKEN", Value: "fake-ciphertext", Secret: true,
+				Origin: tc.origin,
 			}}, set.Items)
 			encoded, err := json.Marshal(set)
 			require.NoError(t, err)
@@ -42,13 +42,13 @@ func TestMergeExecutionVariables(t *testing.T) {
 		{
 			name: "首次出现定序_同名原地覆盖且密文不降级",
 			items: []ExecutionVariable{
-				{RunnerVariable: RunnerVariable{Key: "REGION", Value: "cn"}, Origin: InputOrigin{Source: InputSourceGlobalVariable}},
-				{RunnerVariable: RunnerVariable{Key: "TOKEN", Value: "global", Secret: true}, Origin: InputOrigin{Source: InputSourceGlobalVariable}},
-				{RunnerVariable: RunnerVariable{Key: "TOKEN", Value: "runner"}, Origin: InputOrigin{Source: InputSourceRunnerVariable}},
+				{Key: "REGION", Value: "cn", Origin: InputOrigin{Source: InputSourceGlobalVariable}},
+				{Key: "TOKEN", Value: "global", Secret: true, Origin: InputOrigin{Source: InputSourceGlobalVariable}},
+				{Key: "TOKEN", Value: "runner", Origin: InputOrigin{Source: InputSourceRunnerVariable}},
 			},
 			want: []ExecutionVariable{
-				{RunnerVariable: RunnerVariable{Key: "REGION", Value: "cn"}, Origin: InputOrigin{Source: InputSourceGlobalVariable}},
-				{RunnerVariable: RunnerVariable{Key: "TOKEN", Value: "runner", Secret: true}, Origin: InputOrigin{
+				{Key: "REGION", Value: "cn", Origin: InputOrigin{Source: InputSourceGlobalVariable}},
+				{Key: "TOKEN", Value: "runner", Secret: true, Origin: InputOrigin{
 					Source: InputSourceRunnerVariable, Overridden: true,
 					Chain: []InputSource{InputSourceGlobalVariable, InputSourceRunnerVariable},
 				}},
@@ -57,12 +57,12 @@ func TestMergeExecutionVariables(t *testing.T) {
 		{
 			name: "多层覆盖保留完整来源链",
 			items: []ExecutionVariable{
-				{RunnerVariable: RunnerVariable{Key: "TOKEN", Value: "global"}, Origin: InputOrigin{Source: InputSourceGlobalVariable}},
-				{RunnerVariable: RunnerVariable{Key: "TOKEN", Value: "runner"}, Origin: InputOrigin{Source: InputSourceRunnerVariable}},
-				{RunnerVariable: RunnerVariable{Key: "TOKEN", Value: "task"}, Origin: InputOrigin{Source: InputSourceTaskVariable}},
+				{Key: "TOKEN", Value: "global", Origin: InputOrigin{Source: InputSourceGlobalVariable}},
+				{Key: "TOKEN", Value: "runner", Origin: InputOrigin{Source: InputSourceRunnerVariable}},
+				{Key: "TOKEN", Value: "task", Origin: InputOrigin{Source: InputSourceTaskVariable}},
 			},
 			want: []ExecutionVariable{
-				{RunnerVariable: RunnerVariable{Key: "TOKEN", Value: "task"}, Origin: InputOrigin{
+				{Key: "TOKEN", Value: "task", Origin: InputOrigin{
 					Source: InputSourceTaskVariable, Overridden: true,
 					Chain: []InputSource{InputSourceGlobalVariable, InputSourceRunnerVariable, InputSourceTaskVariable},
 				}},

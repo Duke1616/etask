@@ -71,8 +71,7 @@ func (t *ProposeChangeSetTool) Execute(ctx context.Context, arguments string) (s
 	if err != nil {
 		// 可恢复的校验/路径错误（如语法错误）作为普通 error 返回，触发模型在下一轮自我修复，
 		// 不设置 ErrFatalTool 且不触发 ReturnDirectly。
-		var recoverable *RecoverableError
-		if errors.As(err, &recoverable) {
+		if recoverable, ok := errors.AsType[*RecoverableError](err); ok {
 			return "", recoverable
 		}
 		return "", harness.ErrFatalTool{Err: err}
