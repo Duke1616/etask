@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -150,9 +151,7 @@ func (a *Adapter) Prepare(ctx context.Context, workspace engine.Workspace,
 		}
 		usesCredential = len(connectionVariables.Variables) > 0
 		secretMasks = connectionVariables.SecretMasks
-		for key, value := range connectionVariables.Variables {
-			variables[key] = value
-		}
+		maps.Copy(variables, connectionVariables.Variables)
 	} else if credentialRef != "" {
 		return engine.PreparedCommand{}, fmt.Errorf("Ansible 未配置 SSH 连接准备服务")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -121,7 +122,7 @@ func (b *InterceptorBuilder) Authenticate(ctx context.Context) (context.Context,
 // verifyToken 利用原生 Keyfunc 自适应解析并校验令牌及业务约束
 func (b *InterceptorBuilder) verifyToken(ctx context.Context, rawToken string) (jwt.MapClaims, error) {
 	claims := jwt.MapClaims{}
-	token, err := jwt.ParseWithClaims(rawToken, claims, func(t *jwt.Token) (interface{}, error) {
+	token, err := jwt.ParseWithClaims(rawToken, claims, func(t *jwt.Token) (any, error) {
 		switch t.Method.(type) {
 		case *jwt.SigningMethodHMAC:
 			if b.key != "" {
@@ -171,7 +172,7 @@ func (b *InterceptorBuilder) verifyToken(ctx context.Context, rawToken string) (
 
 // UnaryInterceptor 创建一元服务端拦截器
 func (b *InterceptorBuilder) UnaryInterceptor() grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		authCtx, err := b.Authenticate(ctx)
 		if err != nil {
 			return nil, err
@@ -182,7 +183,7 @@ func (b *InterceptorBuilder) UnaryInterceptor() grpc.UnaryServerInterceptor {
 
 // StreamInterceptor 创建流式服务端拦截器
 func (b *InterceptorBuilder) StreamInterceptor() grpc.StreamServerInterceptor {
-	return func(srv interface{}, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	return func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		authCtx, err := b.Authenticate(stream.Context())
 		if err != nil {
 			return err
@@ -216,9 +217,7 @@ func (b *InterceptorBuilder) Encode(customClaims jwt.MapClaims) (string, error) 
 		"iat": time.Now().Unix(),
 		"iss": b.issuer,
 	}
-	for k, v := range customClaims {
-		claims[k] = v
-	}
+	maps.Copy(claims, customClaims)
 	if _, ok := claims["exp"]; !ok {
 		claims["exp"] = time.Now().Add(b.exp).Unix()
 	}

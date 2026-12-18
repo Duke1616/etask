@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Duke1616/etask/internal/domain"
@@ -135,12 +136,7 @@ func validateAndSerializeOverrides(rules []domain.TaskParamOverrideRule,
 }
 
 func containsMode(modes []domain.TaskParamInputMode, target domain.TaskParamInputMode) bool {
-	for _, mode := range modes {
-		if mode == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(modes, target)
 }
 
 func validateSelectedValues(key string, config domain.TaskParamSelectConfig, values []string) ([]string, error) {

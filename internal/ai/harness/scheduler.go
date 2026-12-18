@@ -86,11 +86,9 @@ func (s *ToolScheduler) Execute(ctx context.Context, calls []ai.ToolCall) []Tool
 			var wg sync.WaitGroup
 			for k := i; k < j; k++ {
 				idx := k
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					results[idx] = s.runOne(ctx, calls[idx])
-				}()
+				})
 			}
 			wg.Wait()
 			i = j

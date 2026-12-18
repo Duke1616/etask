@@ -50,7 +50,7 @@ func TestSearchWorkspaceTool_DeterministicOrderAndLineHits(t *testing.T) {
 
 	// 验证超过 30 条截断时的确定性字母序
 	many := make(map[string]domain.WorkspaceNode, 35)
-	for i := 0; i < 35; i++ {
+	for i := range 35 {
 		name := string(rune('a'+i/26)) + string(rune('a'+i%26)) + "_match.py"
 		many[name] = domain.WorkspaceNode{
 			RuntimePath: name,
@@ -78,7 +78,7 @@ func TestValidateCodeTool(t *testing.T) {
 					{Severity: domain.AIDiagnosticSeverityWarning, Code: "W001", Message: "minor style"},
 				}
 			},
-			}
+		}
 		raw, err := tool.Execute(context.Background(), `{"files":[{"path":"ok.py","code":"print(1)"}]}`)
 		require.NoError(t, err)
 		assert.Contains(t, raw, `"passed":true`)
@@ -92,7 +92,7 @@ func TestValidateCodeTool(t *testing.T) {
 					{Severity: domain.AIDiagnosticSeverityError, Code: "SYNTAX", Message: "invalid syntax"},
 				}
 			},
-			}
+		}
 		raw, err := tool.Execute(context.Background(), `{"files":[{"path":"bad.py","code":"def ("}]}`)
 		require.NoError(t, err)
 		assert.Contains(t, raw, `"passed":false`)

@@ -61,12 +61,12 @@ func parseSkillMarkdown(raw string) (Skill, error) {
 		return Skill{}, fmt.Errorf("missing YAML frontmatter")
 	}
 	rest := strings.TrimPrefix(normalized, "---\n")
-	endIdx := strings.Index(rest, "\n---\n")
-	if endIdx < 0 {
+	before, after, ok := strings.Cut(rest, "\n---\n")
+	if !ok {
 		return Skill{}, fmt.Errorf("unterminated YAML frontmatter")
 	}
-	frontYAML := rest[:endIdx]
-	body := strings.TrimSpace(rest[endIdx+len("\n---\n"):])
+	frontYAML := before
+	body := strings.TrimSpace(after)
 
 	var meta skillFrontmatter
 	if err := yaml.Unmarshal([]byte(frontYAML), &meta); err != nil {

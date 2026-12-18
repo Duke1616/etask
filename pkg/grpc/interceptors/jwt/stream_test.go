@@ -31,7 +31,7 @@ func TestJwtAuthStreamInterceptor(t *testing.T) {
 
 	called := false
 	err = auth.JwtAuthStreamInterceptor()(nil, contextServerStream{ctx: ctx}, nil,
-		func(_ interface{}, stream grpc.ServerStream) error {
+		func(_ any, stream grpc.ServerStream) error {
 			called = true
 			if tenantID := ctxutil.GetTenantID(stream.Context()).Int64(); tenantID != 42 {
 				t.Fatalf("tenant ID = %d, want 42", tenantID)
@@ -49,7 +49,7 @@ func TestJwtAuthStreamInterceptor(t *testing.T) {
 func TestJwtAuthStreamInterceptorRejectsMissingToken(t *testing.T) {
 	auth := NewJwtAuth("stream-secret")
 	err := auth.JwtAuthStreamInterceptor()(nil, contextServerStream{ctx: t.Context()}, nil,
-		func(interface{}, grpc.ServerStream) error {
+		func(any, grpc.ServerStream) error {
 			t.Fatal("stream handler must not be called")
 			return nil
 		})

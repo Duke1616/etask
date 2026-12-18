@@ -34,7 +34,7 @@ func Set(ctx context.Context, claims jwt.MapClaims) context.Context {
 }
 
 // parseID 处理 JWT claims 解密后不同数值类型的防呆转换
-func parseID(val interface{}) int64 {
+func parseID(val any) int64 {
 	switch v := val.(type) {
 	case float64:
 		return int64(v)

@@ -12,9 +12,7 @@ import (
 func (c *Context) AddResult(data map[string]any) {
 	c.resLock.Lock()
 	defer c.resLock.Unlock()
-	for key, value := range data {
-		c.results[key] = value
-	}
+	maps.Copy(c.results, data)
 }
 
 // SetResult 设置一个任务结果字段。

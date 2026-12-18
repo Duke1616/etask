@@ -296,7 +296,6 @@ func (s *projectFileService) CleanupObjects(ctx context.Context, keys []string) 
 	var group errgroup.Group
 	group.SetLimit(8)
 	for _, key := range uniqueObjectKeys(keys) {
-		key := key
 		group.Go(func() error {
 			if err := s.store.Delete(ctx, key); err != nil {
 				return fmt.Errorf("删除文件内容 %s 失败: %w", key, err)

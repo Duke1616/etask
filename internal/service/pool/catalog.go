@@ -93,10 +93,7 @@ func (s *catalogService) listAuthorizedPoolsByOffset(
 	limit int64,
 	keyword string,
 ) (CatalogPage, error) {
-	offset := req.Offset
-	if offset < 0 {
-		offset = 0
-	}
+	offset := max(req.Offset, 0)
 	names, err := s.bindingRepo.ListAuthorizedPoolNames(
 		ctx,
 		offset,

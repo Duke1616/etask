@@ -15,7 +15,7 @@ type routingPicker struct {
 	// nodeIDs 是与 subConns 对应的节点 ID
 	nodeIDs []string
 	// next 用于轮询的计数器
-	next uint32
+	next atomic.Uint32
 }
 
 // newRoutingPicker 创建新的 routingPicker
@@ -75,7 +75,7 @@ func (p *routingPicker) Pick(info balancer.PickInfo) (balancer.PickResult, error
 	}
 
 	// 在可用的索引中进行轮询
-	next := atomic.AddUint32(&p.next, 1)
+	next := p.next.Add(1)
 	selectedIdxInCandidates := int(next-1) % len(candidateIndexes)
 	selectedConn := p.subConns[candidateIndexes[selectedIdxInCandidates]]
 	return balancer.PickResult{SubConn: selectedConn, Done: nil}, nil
@@ -83,7 +83,7 @@ func (p *routingPicker) Pick(info balancer.PickInfo) (balancer.PickResult, error
 
 // pickRoundRobin 执行标准的轮询选择
 func (p *routingPicker) pickRoundRobin() balancer.PickResult {
-	next := atomic.AddUint32(&p.next, 1)
+	next := p.next.Add(1)
 	idx := int(next-1) % len(p.subConns)
 
 	return balancer.PickResult{

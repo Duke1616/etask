@@ -44,7 +44,7 @@ func TestDemoStart(t *testing.T) {
 	db := initIntegrationDB(t)
 	taskDAO := dao.NewGORMTaskDAO(db)
 	// 初始化task
-	for i := 0; i < Number; i++ {
+	for range Number {
 		now := time.Now()
 		taskName := fmt.Sprintf("task_%s", uuid.New().String())
 		_, err := taskDAO.Create(t.Context(), dao.Task{
@@ -76,7 +76,7 @@ func TestDemoStart(t *testing.T) {
 func TestShellStart(t *testing.T) {
 	db := initIntegrationDB(t)
 	taskDAO := dao.NewGORMTaskDAO(db)
-	for i := 0; i < Number; i++ {
+	for range Number {
 		// 初始化task
 		now := time.Now()
 		taskName := fmt.Sprintf("task_shell_%s", uuid.New().String())

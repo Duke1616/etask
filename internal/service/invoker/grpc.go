@@ -129,9 +129,7 @@ func (r *GRPCInvoker) Terminate(ctx context.Context, exec domain.TaskExecution, 
 	var mu sync.Mutex
 	terminateErrors := make([]error, 0)
 	for _, nodeID := range nodeIDs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			nodeCtx := balancer.WithSpecificNodeID(callCtx, nodeID)
 			if _, err := client.Terminate(nodeCtx, &executorv1.TerminateRequest{
 				Eid: exec.ID, Reason: reason,
@@ -141,7 +139,7 @@ func (r *GRPCInvoker) Terminate(ctx context.Context, exec domain.TaskExecution, 
 					fmt.Errorf("终止 Executor 节点 %s 失败: %w", nodeID, err))
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	return errors.Join(terminateErrors...)

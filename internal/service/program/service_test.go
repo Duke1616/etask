@@ -217,10 +217,8 @@ func TestResolveProject_ConcurrentSingleflight(t *testing.T) {
 	errsChan := make(chan error, 10)
 	resultsChan := make(chan program.Resolution, 10)
 
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 10 {
+		wg.Go(func() {
 			res, err := svc.Resolve(ctxutil.WithTenantID(t.Context(), 10), &domain.ProgramSpec{
 				Kind: domain.ProgramProject, Project: &domain.ProjectProgramSpec{EntryCodebookID: 11},
 			})
@@ -229,7 +227,7 @@ func TestResolveProject_ConcurrentSingleflight(t *testing.T) {
 			} else {
 				resultsChan <- res
 			}
-		}()
+		})
 	}
 
 	<-started                         // 确认第一个已进入并在执行中

@@ -213,9 +213,7 @@ func (te *TaskExecution) MergeTaskScheduleParams(scheduleParams map[string]strin
 		te.Task.ScheduleParams = scheduleParams
 	} else {
 		// 覆盖
-		for k, v := range scheduleParams {
-			te.Task.ScheduleParams[k] = v
-		}
+		maps.Copy(te.Task.ScheduleParams, scheduleParams)
 	}
 }
 

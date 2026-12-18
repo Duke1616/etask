@@ -315,7 +315,7 @@ func (w *workspace) mkdirTask(path string, mode os.FileMode) error {
 	if relative == "." {
 		return nil
 	}
-	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
 		current = filepath.Join(current, part)
 		if err = w.access.Own(current); err != nil {
 			return err

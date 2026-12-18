@@ -59,11 +59,11 @@ func StringToBytesSizeHookFunc() mapstructure.DecodeHookFunc {
 	return func(
 		f reflect.Type,
 		t reflect.Type,
-		data interface{}) (interface{}, error) {
+		data any) (any, error) {
 		if f.Kind() != reflect.String {
 			return data, nil
 		}
-		if t != reflect.TypeOf(int64(0)) && t != reflect.TypeOf(int(0)) {
+		if t != reflect.TypeFor[int64]() && t != reflect.TypeFor[int]() {
 			return data, nil
 		}
 
@@ -82,7 +82,7 @@ func StringToBytesSizeHookFunc() mapstructure.DecodeHookFunc {
 			return nil, err
 		}
 
-		if t == reflect.TypeOf(int(0)) {
+		if t == reflect.TypeFor[int]() {
 			return int(val), nil
 		}
 		return val, nil
@@ -99,7 +99,7 @@ func hasLetter(s string) bool {
 }
 
 // UnmarshalKey 封装了对 viper.UnmarshalKey 的调用，并自动注入了能够解析大小单位 (如 10GB) 以及 time.Duration 的 DecodeHook
-func UnmarshalKey(key string, rawVal interface{}, opts ...viper.DecoderConfigOption) error {
+func UnmarshalKey(key string, rawVal any, opts ...viper.DecoderConfigOption) error {
 	defaultOpts := []viper.DecoderConfigOption{
 		viper.DecodeHook(mapstructure.ComposeDecodeHookFunc(
 			mapstructure.StringToTimeDurationHookFunc(),

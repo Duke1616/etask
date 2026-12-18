@@ -180,9 +180,7 @@ func (c *Context) MergeResultJSON(value string) {
 	}
 	c.resLock.Lock()
 	defer c.resLock.Unlock()
-	for key, val := range result {
-		c.results[key] = val
-	}
+	maps.Copy(c.results, result)
 }
 
 // ArtifactRoots 描述 Executor 为任务准备的不可变制品目录。

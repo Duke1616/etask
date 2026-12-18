@@ -3,6 +3,7 @@ package cryptox
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -30,10 +31,8 @@ func (m *CryptoManager) Register(version string, algorithm Crypto) *CryptoManage
 
 func (m *CryptoManager) WithLegacyAlgo(version string) *CryptoManager {
 	if version != "" {
-		for _, registered := range m.legacyVers {
-			if registered == version {
-				return m
-			}
+		if slices.Contains(m.legacyVers, version) {
+			return m
 		}
 		m.legacyVers = append(m.legacyVers, version)
 	}

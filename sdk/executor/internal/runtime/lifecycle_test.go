@@ -61,11 +61,9 @@ func TestGracefulStopCancelsRunningExecutions(t *testing.T) {
 	}, cancel)
 	require.True(t, started)
 
-	executor.runWG.Add(1)
-	go func() {
-		defer executor.runWG.Done()
+	executor.runWG.Go(func() {
 		<-runCtx.Done()
-	}()
+	})
 
 	require.NoError(t, executor.GracefulStop(t.Context()))
 	require.ErrorIs(t, context.Cause(runCtx), execution.ErrInterrupted)

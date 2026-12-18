@@ -42,7 +42,7 @@ func TestHandlerRegistry(t *testing.T) {
 			name: "允许并发读写",
 			before: func(registry *HandlerRegistry) {
 				var wait sync.WaitGroup
-				for i := 0; i < 20; i++ {
+				for range 20 {
 					wait.Add(2)
 					go func() { defer wait.Done(); _ = registry.Register(handlerStub{name: "shell"}) }()
 					go func() { defer wait.Done(); _ = registry.Names() }()

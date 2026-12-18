@@ -499,10 +499,7 @@ func (f *fakePoolRepo) List(
 		}
 		pools = append(pools, pool)
 	}
-	end := offset + limit
-	if end > int64(len(pools)) {
-		end = int64(len(pools))
-	}
+	end := min(offset+limit, int64(len(pools)))
 	if offset > int64(len(pools)) {
 		return nil, nil
 	}
@@ -718,10 +715,7 @@ func (f *fakeBindingRepo) ListAuthorizedPoolNames(
 	if offset > int64(len(names)) {
 		return nil, nil
 	}
-	end := offset + limit
-	if end > int64(len(names)) {
-		end = int64(len(names))
-	}
+	end := min(offset+limit, int64(len(names)))
 	return names[int(offset):int(end)], nil
 }
 

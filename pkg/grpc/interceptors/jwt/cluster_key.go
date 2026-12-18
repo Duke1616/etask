@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -138,9 +139,7 @@ func (m *clusterKeyManager) SignJWT(customClaims jwt.MapClaims) (string, error) 
 		"iss": DefaultIssuer,
 		"exp": time.Now().Add(DefaultExpiration).Unix(),
 	}
-	for k, v := range customClaims {
-		claims[k] = v
-	}
+	maps.Copy(claims, customClaims)
 
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
 	token.Header["kid"] = m.keyID
@@ -204,7 +203,7 @@ func (p *cachedKeyProvider) GetPublicKey() (*rsa.PublicKey, error) {
 	p.mu.RUnlock()
 
 	// 2. 缓存失效时，使用 singleflight 抑制并发击穿 (惊群效应)
-	res, err, _ := p.sf.Do(p.cacheKey, func() (interface{}, error) {
+	res, err, _ := p.sf.Do(p.cacheKey, func() (any, error) {
 		// 双重检测锁 (DCL)
 		p.mu.RLock()
 		if p.cachedKey != nil && time.Since(p.cachedTime) < p.cacheTTL {

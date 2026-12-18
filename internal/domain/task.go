@@ -328,9 +328,7 @@ func (t *Task) UpdateScheduleParams(params map[string]string) {
 	if t.ScheduleParams == nil {
 		t.ScheduleParams = make(map[string]string)
 	}
-	for k, v := range params {
-		t.ScheduleParams[k] = v
-	}
+	maps.Copy(t.ScheduleParams, params)
 }
 
 // WithScheduleParams 基于当前任务生成一个带有指定调度参数的快照副本，不修改原任务对象。

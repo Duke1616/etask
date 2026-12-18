@@ -21,7 +21,7 @@ func NewClientInterceptor(provider TokenProvider) *ClientInterceptor {
 
 // UnaryClientInterceptor 创建一元客户端拦截器
 func (c *ClientInterceptor) UnaryClientInterceptor() grpc.UnaryClientInterceptor {
-	return func(ctx context.Context, method string, req, reply interface{}, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 		return invoker(c.withJWTContext(ctx), method, req, reply, cc, opts...)
 	}
 }
@@ -64,7 +64,7 @@ func (c *ClientInterceptor) injectJWTContext(ctx context.Context) context.Contex
 // --- 向后兼容实现 ---
 
 // SignerFunc 动态签发函数兼容别名
-type SignerFunc func(ctx context.Context, claims map[string]interface{}) (string, error)
+type SignerFunc func(ctx context.Context, claims map[string]any) (string, error)
 
 type customSignerTokenProvider struct {
 	signer SignerFunc

@@ -11,14 +11,14 @@ import (
 // UnaryServerInterceptor 从 metadata 中获取 x-tenant-id，并注入 context
 // 专门用于内网微服务未开启 JWT 认证，但需要安全传递 tenant_id 的场景
 func UnaryServerInterceptor() grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		return handler(injectTenantContext(ctx), req)
 	}
 }
 
 // StreamServerInterceptor 从 metadata 中获取 x-tenant-id 并注入 Stream context
 func StreamServerInterceptor() grpc.StreamServerInterceptor {
-	return func(srv interface{}, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		wrapped := &wrappedStream{
 			ServerStream: ss,
 			ctx:          injectTenantContext(ss.Context()),

@@ -28,7 +28,7 @@ func TestCredentialProcessLauncherRunsWithRequestedIdentity(t *testing.T) {
 	require.Len(t, lines, 3)
 	require.Equal(t, "65534", lines[0])
 	require.Equal(t, "65534", lines[1])
-	for _, group := range strings.Fields(lines[2]) {
+	for group := range strings.FieldsSeq(lines[2]) {
 		require.Equal(t, "65534", group)
 	}
 }

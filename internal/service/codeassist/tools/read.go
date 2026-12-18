@@ -87,7 +87,7 @@ func (t *ReadWorkspaceFilesTool) SummarizeResult(output string) string {
 	}
 	limit := min(len(lines), 6)
 	var sb strings.Builder
-	for i := 0; i < limit; i++ {
+	for i := range limit {
 		fmt.Fprintf(&sb, "%d  %s\n", i+1, lines[i])
 	}
 	preview := strings.TrimRight(sb.String(), "\n")

@@ -297,7 +297,7 @@ func TestArtifactCacheConcurrency(t *testing.T) {
 				roots := make([]string, concurrency)
 				errs := make([]error, concurrency)
 
-				for i := 0; i < concurrency; i++ {
+				for i := range concurrency {
 					go func(idx int) {
 						defer wg.Done()
 						root, err := cache.Ensure(context.Background(), dl, layer)
@@ -307,7 +307,7 @@ func TestArtifactCacheConcurrency(t *testing.T) {
 				}
 				wg.Wait()
 
-				for i := 0; i < concurrency; i++ {
+				for i := range concurrency {
 					require.NoError(t, errs[i])
 					require.Equal(t, roots[0], roots[i])
 					content, readErr := os.ReadFile(filepath.Join(roots[i], "concurrency.txt"))

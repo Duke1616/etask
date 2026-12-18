@@ -67,11 +67,9 @@ func New(ctx context.Context, sink Sink, options Options) *Logger {
 		flushCh: make(chan struct{}, 1),
 		done:    make(chan struct{}),
 	}
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
+	l.wg.Go(func() {
 		l.loop()
-	}()
+	})
 	return l
 }
 

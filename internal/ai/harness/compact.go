@@ -171,7 +171,7 @@ func MicroCompact(messages []ai.Message, keepRecent int) []ai.Message {
 	}
 	cutoff := toolIndices[len(toolIndices)-keepRecent]
 	out := append([]ai.Message(nil), messages...)
-	for i := 0; i < cutoff; i++ {
+	for i := range cutoff {
 		if out[i].Role == ai.RoleTool && len(out[i].Content) > 512 {
 			out[i].Content = defaultMicroStub
 		}
@@ -191,7 +191,7 @@ func dropOldestTurns(window []ai.Message, tokenLimit int) []ai.Message {
 		// 仅保留系统消息 + 较新轮次
 		var systemPrefix []ai.Message
 		firstUser := findFirstUserIndex(window)
-		for i := 0; i < firstUser; i++ {
+		for i := range firstUser {
 			if window[i].Role == ai.RoleSystem {
 				systemPrefix = append(systemPrefix, window[i])
 			}
@@ -214,7 +214,7 @@ func autoCompact(ctx context.Context, provider ai.Provider, messages []ai.Messag
 	}
 
 	var systemMsgs, toSummarize []ai.Message
-	for i := 0; i < cutIdx; i++ {
+	for i := range cutIdx {
 		if messages[i].Role == ai.RoleSystem {
 			systemMsgs = append(systemMsgs, messages[i])
 		} else {

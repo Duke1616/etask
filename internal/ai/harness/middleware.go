@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Duke1616/etask/internal/ai"
@@ -25,9 +26,9 @@ type ToolMiddleware func(next ToolHandleFunc) ToolHandleFunc
 // ChainToolMiddlewares 按注册顺序将多个 ToolMiddleware 编织到最终执行节点上。
 func ChainToolMiddlewares(final ToolHandleFunc, mws ...ToolMiddleware) ToolHandleFunc {
 	wrapped := final
-	for i := len(mws) - 1; i >= 0; i-- {
-		if mws[i] != nil {
-			wrapped = mws[i](wrapped)
+	for _, mw := range slices.Backward(mws) {
+		if mw != nil {
+			wrapped = mw(wrapped)
 		}
 	}
 	return wrapped

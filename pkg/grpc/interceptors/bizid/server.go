@@ -11,7 +11,7 @@ import (
 // UnaryServerInterceptor 从 metadata 中获取 x-biz-id，并注入 context
 // 适合在不开启 JWT 认证但需要传递 biz_id 的场景下使用
 func UnaryServerInterceptor() grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		// 提取 metadata
 		md, ok := metadata.FromIncomingContext(ctx)
 		if !ok {
@@ -33,7 +33,7 @@ func UnaryServerInterceptor() grpc.UnaryServerInterceptor {
 
 // StreamServerInterceptor 从 metadata 中获取 x-biz-id，并注入 context
 func StreamServerInterceptor() grpc.StreamServerInterceptor {
-	return func(srv interface{}, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		ctx := ss.Context()
 
 		// 提取 metadata

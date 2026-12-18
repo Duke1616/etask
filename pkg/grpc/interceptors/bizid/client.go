@@ -12,7 +12,7 @@ import (
 // UnaryClientInterceptor 客户端一元拦截器
 // 自动将 context 中的 biz_id (本地值) 提取并注入到 gRPC Metadata (跨网络传输) 中
 func UnaryClientInterceptor() grpc.UnaryClientInterceptor {
-	return func(ctx context.Context, method string, req, reply interface{}, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 		// 1. 从 context 获取 biz_id 并转换
 		if v := ctx.Value(ContextKey); v != nil {
 			if bizID, ok := toID(v); ok && bizID > 0 {
@@ -39,7 +39,7 @@ func StreamClientInterceptor() grpc.StreamClientInterceptor {
 	}
 }
 
-func toID(v interface{}) (int64, bool) {
+func toID(v any) (int64, bool) {
 	switch val := v.(type) {
 	case int64:
 		return val, true
