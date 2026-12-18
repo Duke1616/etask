@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"uuid"
 
 	artifactv1 "github.com/Duke1616/etask/api/proto/gen/etask/artifact/v1"
 	executorv1 "github.com/Duke1616/etask/api/proto/gen/etask/executor/v1"
@@ -17,7 +18,6 @@ import (
 	"github.com/Duke1616/etask/pkg/grpc/registry/etcd"
 	"github.com/Duke1616/etask/sdk/executor/artifact"
 	"github.com/ecodeclub/mq-api"
-	"github.com/google/uuid"
 	clientv3 "go.etcd.io/etcd/client/v3"
 	"google.golang.org/grpc"
 )

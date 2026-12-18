@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/etask/internal/ai"
@@ -16,7 +17,6 @@ import (
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/internal/service/codeassist/tools"
-	"github.com/google/uuid"
 	"github.com/gotomicro/ego/core/elog"
 )
 
@@ -109,7 +109,7 @@ func (s *service) acquireConversationRun(ctx context.Context, conversationID int
 		return domain.AIConversation{}, nil, err
 	}
 	userID := ctxutil.GetUserID(ctx).Int64()
-	runToken := uuid.NewString()
+	runToken := uuid.New().String()
 	if err = s.repo.ClaimConversation(ctx, conversation.ID, userID, runToken); err != nil {
 		return domain.AIConversation{}, nil, err
 	}

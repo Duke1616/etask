@@ -1,13 +1,14 @@
 package ioc
 
 import (
+	"uuid"
+
 	"github.com/Duke1616/etask/internal/service/acquirer"
 	"github.com/Duke1616/etask/internal/service/dispatcher"
 	"github.com/Duke1616/etask/internal/service/scheduler"
 	"github.com/Duke1616/etask/internal/service/task"
 	"github.com/Duke1616/etask/internal/sse"
 	config "github.com/Duke1616/etask/pkg/config"
-	"github.com/google/uuid"
 )
 
 // InitNodeID 创建本次进程使用的调度节点 ID。

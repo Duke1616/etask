@@ -5,12 +5,12 @@ import (
 	"os"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/repository/dao"
 	"github.com/Duke1616/etask/ioc"
 	"github.com/Duke1616/etask/pkg/sqlx"
-	"github.com/google/uuid"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"

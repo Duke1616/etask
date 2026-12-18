@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"uuid"
 
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/etask/internal/domain"
 	executionevent "github.com/Duke1616/etask/internal/event/execution"
 	"github.com/Duke1616/etask/pkg/mpx"
 	"github.com/ecodeclub/mq-api"
-	"github.com/google/uuid"
 )
 
 // MQInvoker 将执行快照发布到 Agent 所属 Topic。
@@ -45,7 +45,7 @@ func (m *MQInvoker) Run(ctx context.Context, execution domain.TaskExecution, top
 		return domain.ExecutionState{}, err
 	}
 	// 每次派发生成唯一 dispatchID，用于 Kafka 重投时的 Agent 端幂等。
-	dispatchID := uuid.NewString()
+	dispatchID := uuid.New().String()
 	command, err := executionevent.NewCommand(execution, dispatchID)
 	if err != nil {
 		return domain.ExecutionState{}, fmt.Errorf("构造 Agent 执行命令失败: %w", err)

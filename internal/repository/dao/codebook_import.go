@@ -6,11 +6,11 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/pkg/sorter"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -173,7 +173,7 @@ func (p *codebookImportPlan) addFile(projectID int64, target *codebookImportNode
 		parent.children[importNameKey(name)] = node
 		if last {
 			node.entity.Kind = domain.CodebookKindFile.String()
-			node.entity.Secret = uuid.NewString()
+			node.entity.Secret = uuid.New().String()
 			node.file = file
 			p.files = append(p.files, node)
 			continue

@@ -12,13 +12,13 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	artifactarchive "github.com/Duke1616/etask/internal/artifact/archive"
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/pkg/blobstore"
-	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -223,7 +223,7 @@ func (s *projectFileService) prepareContent(ctx context.Context, tenantID int64,
 func (s *projectFileService) putBlob(ctx context.Context, tenantID int64, file ImportFile,
 	reader io.Reader, sample []byte) (domain.CodebookImportFile, error) {
 	contentType := detectContentType(file.Path, file.ContentType, sample)
-	objectKey := fmt.Sprintf("codebook-content/%d/%s", tenantID, uuid.NewString())
+	objectKey := fmt.Sprintf("codebook-content/%d/%s", tenantID, uuid.New().String())
 	hash := sha256.New()
 	if err := s.store.Put(ctx, objectKey, io.TeeReader(reader, hash), blobstore.PutOptions{
 		Size: file.Size, ContentType: contentType,

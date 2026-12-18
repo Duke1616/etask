@@ -3,11 +3,11 @@ package repository
 import (
 	"context"
 	"fmt"
+	"uuid"
 
 	"github.com/Duke1616/etask/internal/domain"
 	"github.com/Duke1616/etask/internal/errs"
 	"github.com/Duke1616/etask/internal/repository/dao"
-	"github.com/google/uuid"
 	"github.com/samber/lo"
 	"gorm.io/gorm"
 )
@@ -387,7 +387,7 @@ func (repo *codebookRepository) toEntity(req domain.Codebook) dao.Codebook {
 	req.FillDefaults()
 	secret := req.Secret
 	if secret == "" && req.IsFile() {
-		secret = uuid.NewString()
+		secret = uuid.New().String()
 	}
 	return dao.Codebook{
 		ID:               req.ID,
