@@ -395,42 +395,24 @@ func (s *executionService) UpdateState(ctx context.Context, state domain.Executi
 	if execution.Status.IsTerminalStatus() {
 		return nil
 	}
-	if execution.Source.IsCodebookPreview() {
-		return s.updatePreviewState(ctx, execution, state)
+	if state.Status.IsRunning() {
+		return s.reportRunning(ctx, execution.Status, state)
 	}
-	if execution.Source.IsWorkflow() {
-		return s.updateWorkflowState(ctx, execution, state)
+	if execution.Source.IsCodebookPreview() || execution.Source.IsWorkflow() {
+		return s.finishSingleAttempt(ctx, execution, state)
 	}
 
 	switch {
-	case state.Status.IsRunning():
-		if execution.Status.IsRunning() {
-			// 仅更新进度
-			return s.updateRunningProgress(ctx, state)
-		}
-		// 设置为RUNNING状态的同时设置开始时间
-		return s.setRunningState(ctx, state)
 	case state.Status.IsFailedRetryable():
-		err = s.updateRetryState(ctx, execution, state)
-		if err != nil {
-			// 达到最大重试次数
-			if errors.Is(err, errs.ErrExecutionMaxRetriesExceeded) {
-				// 重试耗尽，将状态推进为最终失败态，由完成消费者统一推进数据库终态并释放任务锁
-				state.Status = domain.TaskExecutionStatusFailed
-				return s.sendCompletedEvent(ctx, state, execution)
-			}
-			// 其他错误才记录并返回
-			s.logger.Error("更新任务执行记录的重试结果失败",
-				elog.Int64("taskID", state.TaskID),
-				elog.String("taskName", state.TaskName),
-				elog.Any("state", state),
-				elog.FieldErr(err))
-			return err
+		err := s.updateRetryState(ctx, execution, state)
+		if errors.Is(err, errs.ErrExecutionMaxRetriesExceeded) {
+			// 耗尽重试后由完成消费者写入终态并释放任务锁。
+			state.Status = domain.TaskExecutionStatusFailed
+			return s.sendCompletedEvent(ctx, state, execution)
 		}
-		return nil
+		return err
 	case state.Status.IsFailedRescheduled():
 		if state.RequestReschedule {
-			// 更新调度信息
 			execution.MergeTaskScheduleParams(state.RescheduleParams)
 		}
 		err = s.updateState(ctx, execution, state)
@@ -451,71 +433,38 @@ func (s *executionService) UpdateState(ctx context.Context, state domain.Executi
 	}
 }
 
-func (s *executionService) updatePreviewState(ctx context.Context, execution domain.TaskExecution, state domain.ExecutionState) error {
-	switch {
-	case state.Status.IsRunning():
-		if execution.Status.IsRunning() {
-			return s.updateRunningProgress(ctx, state)
-		}
-		return s.setRunningState(ctx, state)
-	case state.Status.IsSuccess(), state.Status.IsFailed(), state.Status.IsCancelled():
-		return s.updateState(ctx, execution, state)
-	case state.Status.IsFailedRetryable(), state.Status.IsFailedRescheduled():
+// 预览和工作流的一次执行不能自行重试。工作流重试会创建新的执行记录。
+func (s *executionService) finishSingleAttempt(ctx context.Context, execution domain.TaskExecution, state domain.ExecutionState) error {
+	if state.Status.IsFailedRetryable() || state.Status.IsFailedRescheduled() {
 		state.Status = domain.TaskExecutionStatusFailed
-		return s.updateState(ctx, execution, state)
-	default:
+	}
+	if !state.Status.IsTerminalStatus() {
 		return errs.ErrInvalidTaskExecutionStatus
 	}
-}
-
-// updateWorkflowState 将 etask 内部可重试状态收敛为一次工作流尝试的明确终态。
-// 工作流层需要重试时会创建新的 attempt，而不是复用当前 execution。
-func (s *executionService) updateWorkflowState(ctx context.Context, execution domain.TaskExecution,
-	state domain.ExecutionState) error {
-	switch {
-	case state.Status.IsRunning():
-		if execution.Status.IsRunning() {
-			return s.updateRunningProgress(ctx, state)
-		}
-		return s.setRunningState(ctx, state)
-	case state.Status.IsSuccess(), state.Status.IsFailed(), state.Status.IsCancelled():
-		return s.sendCompletedEvent(ctx, state, execution)
-	case state.Status.IsFailedRetryable(), state.Status.IsFailedRescheduled():
-		state.Status = domain.TaskExecutionStatusFailed
-		return s.sendCompletedEvent(ctx, state, execution)
-	default:
-		return errs.ErrInvalidTaskExecutionStatus
+	// 预览直接写入执行记录，工作流需要通过完成事件通知下游。
+	if execution.Source.IsCodebookPreview() {
+		return s.updateState(ctx, execution, state)
 	}
+	return s.sendCompletedEvent(ctx, state, execution)
 }
 
-func (s *executionService) updateRunningProgress(ctx context.Context, state domain.ExecutionState) error {
-	err := s.UpdateRunningProgress(ctx, state.ID, state.RunningProgress, state.ExecutorNodeID)
+func (s *executionService) reportRunning(ctx context.Context, current domain.TaskExecutionStatus, state domain.ExecutionState) error {
+	// 首次进入运行态会设置开始时间和截止时间。后续进度上报不能重新计算超时窗口。
+	var err error
+	message := "更新为运行状态失败"
+	if current.IsRunning() {
+		message = "更新运行进度失败"
+		err = s.UpdateRunningProgress(ctx, state.ID, state.RunningProgress, state.ExecutorNodeID)
+	} else {
+		err = s.SetRunningState(ctx, state.ID, state.RunningProgress, state.ExecutorNodeID)
+	}
 	if err != nil {
-		s.logger.Error("更新运行进度失败",
-			elog.Int64("taskID", state.TaskID),
-			elog.String("taskName", state.TaskName),
-			elog.Any("state", state),
-			elog.FieldErr(err))
-		return err
+		s.logger.Error(message, elog.Int64("taskID", state.TaskID), elog.String("taskName", state.TaskName), elog.Any("state", state), elog.FieldErr(err))
 	}
-	return nil
-}
-
-func (s *executionService) setRunningState(ctx context.Context, state domain.ExecutionState) error {
-	err := s.SetRunningState(ctx, state.ID, state.RunningProgress, state.ExecutorNodeID)
-	if err != nil {
-		s.logger.Error("更新为运行状态失败",
-			elog.Int64("taskID", state.TaskID),
-			elog.String("taskName", state.TaskName),
-			elog.Any("state", state),
-			elog.FieldErr(err))
-		return err
-	}
-	return nil
+	return err
 }
 
 func (s *executionService) updateRetryState(ctx context.Context, execution domain.TaskExecution, state domain.ExecutionState) error {
-	// 计算出下次重试时间
 	retryStrategy, _ := retry.NewRetry(execution.Task.RetryConfig.ToRetryComponentConfig())
 	duration, shouldRetry := retryStrategy.NextWithRetries(int32(execution.RetryCount + 1))
 
@@ -524,7 +473,6 @@ func (s *executionService) updateRetryState(ctx context.Context, execution domai
 		return errs.ErrExecutionMaxRetriesExceeded
 	}
 
-	// 还可以重试:计算下次重试时间并更新重试计数
 	execution.NextRetryTime = time.Now().Add(duration).UnixMilli()
 	execution.RetryCount++
 

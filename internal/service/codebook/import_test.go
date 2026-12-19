@@ -173,3 +173,44 @@ func TestProjectFileServiceCleanupObjectsDeduplicatesKeys(t *testing.T) {
 
 	require.NoError(t, err)
 }
+
+func TestImportRollsBackUploadedFiles(t *testing.T) {
+	failure := errors.New("导入失败")
+	testCases := []struct {
+		name         string
+		failOnCommit bool
+	}{
+		{name: "后续文件打开失败时清理先前上传的对象"},
+		{name: "数据库提交失败时清理先前上传的对象", failOnCommit: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			repo := codebookmocks.NewMockProjectFileRepository(ctrl)
+			store := blobstoremocks.NewMockStore(ctrl)
+			ctx := ctxutil.WithTenantID(t.Context(), 7)
+			repo.EXPECT().GetProjectByID(ctx, int64(3)).Return(domain.CodebookProject{ID: 3, Scope: domain.CodebookScopeTenant}, nil)
+			var uploaded string
+			store.EXPECT().Put(ctx, gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, key string, _ io.Reader, _ blobstore.PutOptions) error {
+					uploaded = key
+					return nil
+				})
+			store.EXPECT().Delete(ctx, gomock.Any()).DoAndReturn(func(_ context.Context, key string) error {
+				require.NotEmpty(t, uploaded)
+				require.Equal(t, uploaded, key)
+				return nil
+			})
+			files := []codebookSvc.ImportFile{{
+				Path: "payload.bin", Size: 1, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("\x00")), nil },
+			}}
+			if tc.failOnCommit {
+				repo.EXPECT().Import(ctx, gomock.Any()).Return(domain.CodebookImportResult{}, failure)
+			} else {
+				files = append(files, codebookSvc.ImportFile{Path: "next.txt", Open: func() (io.ReadCloser, error) { return nil, failure }})
+			}
+			_, err := codebookSvc.NewProjectFileService(repo, store).Import(ctx, codebookSvc.ImportRequest{ProjectID: 3, Files: files})
+			require.ErrorIs(t, err, failure)
+		})
+	}
+}

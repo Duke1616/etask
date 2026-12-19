@@ -58,40 +58,43 @@ func validateOverrideRule(rule domain.TaskParamOverrideRule) error {
 	if len(rule.AllowedModes) == 0 || len(rule.AllowedModes) > 2 {
 		return fmt.Errorf("%w: 参数 %s 至少需要一种输入方式", errs.ErrInvalidParameter, rule.ParamKey)
 	}
-	allowed := make(map[domain.TaskParamInputMode]struct{}, len(rule.AllowedModes))
-	for _, mode := range rule.AllowedModes {
+	modes := rule.AllowedModes
+	for i, mode := range modes {
 		if mode != domain.TaskParamInputModeManual && mode != domain.TaskParamInputModeSelect {
 			return fmt.Errorf("%w: 参数 %s 的输入方式 %s 不受支持", errs.ErrInvalidParameter, rule.ParamKey, mode)
 		}
-		if _, exists := allowed[mode]; exists {
+		if slices.Contains(modes[:i], mode) {
 			return fmt.Errorf("%w: 参数 %s 的输入方式重复", errs.ErrInvalidParameter, rule.ParamKey)
 		}
-		allowed[mode] = struct{}{}
 	}
-	if _, ok := allowed[rule.DefaultMode]; !ok {
+	if !slices.Contains(modes, rule.DefaultMode) {
 		return fmt.Errorf("%w: 参数 %s 的默认输入方式不在允许范围内", errs.ErrInvalidParameter, rule.ParamKey)
 	}
-	if _, ok := allowed[domain.TaskParamInputModeSelect]; ok && rule.DefaultMode != domain.TaskParamInputModeSelect {
-		return fmt.Errorf("%w: 参数 %s 启用预设选择后必须以预设选择为默认方式", errs.ErrInvalidParameter, rule.ParamKey)
-	}
-	if _, ok := allowed[domain.TaskParamInputModeSelect]; !ok {
-		if rule.SelectConfig != nil {
-			return fmt.Errorf("%w: 参数 %s 未启用预设选择", errs.ErrInvalidParameter, rule.ParamKey)
+	if slices.Contains(modes, domain.TaskParamInputModeSelect) {
+		if rule.DefaultMode != domain.TaskParamInputModeSelect {
+			return fmt.Errorf("%w: 参数 %s 启用预设选择后必须以预设选择为默认方式", errs.ErrInvalidParameter, rule.ParamKey)
 		}
-		return nil
+		return validateSelectOptions(rule.ParamKey, rule.SelectConfig)
 	}
-	config := rule.SelectConfig
+	if rule.SelectConfig != nil {
+		return fmt.Errorf("%w: 参数 %s 未启用预设选择", errs.ErrInvalidParameter, rule.ParamKey)
+	}
+	return nil
+}
+
+func validateSelectOptions(key string, config *domain.TaskParamSelectConfig) error {
 	if config == nil || len(config.Options) == 0 || len(config.Options) > maxOverrideOptions {
-		return fmt.Errorf("%w: 参数 %s 的可选项数量必须为 1-%d", errs.ErrInvalidParameter, rule.ParamKey, maxOverrideOptions)
+		return fmt.Errorf("%w: 参数 %s 的可选项数量必须为 1-%d", errs.ErrInvalidParameter, key, maxOverrideOptions)
 	}
 	values := make(map[string]struct{}, len(config.Options))
+	// 多选值最终用逗号拼接，选项本身包含逗号会丢失边界。
 	for _, option := range config.Options {
 		if strings.TrimSpace(option.Label) == "" || strings.TrimSpace(option.Value) == "" ||
 			len(option.Label) > 128 || len(option.Value) > maxOverrideLength || strings.Contains(option.Value, ",") {
-			return fmt.Errorf("%w: 参数 %s 包含非法可选项", errs.ErrInvalidParameter, rule.ParamKey)
+			return fmt.Errorf("%w: 参数 %s 包含非法可选项", errs.ErrInvalidParameter, key)
 		}
 		if _, exists := values[option.Value]; exists {
-			return fmt.Errorf("%w: 参数 %s 的可选值 %s 重复", errs.ErrInvalidParameter, rule.ParamKey, option.Value)
+			return fmt.Errorf("%w: 参数 %s 的可选值 %s 重复", errs.ErrInvalidParameter, key, option.Value)
 		}
 		values[option.Value] = struct{}{}
 	}
@@ -110,7 +113,7 @@ func validateAndSerializeOverrides(rules []domain.TaskParamOverrideRule,
 		if !ok {
 			return nil, fmt.Errorf("%w: 参数 %s 不允许在启动时覆盖", errs.ErrInvalidParameter, key)
 		}
-		if !containsMode(rule.AllowedModes, override.Mode) {
+		if !slices.Contains(rule.AllowedModes, override.Mode) {
 			return nil, fmt.Errorf("%w: 参数 %s 不允许使用 %s 输入", errs.ErrInvalidParameter, key, override.Mode)
 		}
 		switch override.Mode {
@@ -123,11 +126,10 @@ func validateAndSerializeOverrides(rules []domain.TaskParamOverrideRule,
 			if rule.SelectConfig == nil || override.Value != "" {
 				return nil, fmt.Errorf("%w: 参数 %s 的选择值非法", errs.ErrInvalidParameter, key)
 			}
-			values, err := validateSelectedValues(key, *rule.SelectConfig, override.Values)
-			if err != nil {
+			if err := validateSelectedValues(key, *rule.SelectConfig, override.Values); err != nil {
 				return nil, err
 			}
-			result[key] = strings.Join(values, ",")
+			result[key] = strings.Join(override.Values, ",")
 		default:
 			return nil, fmt.Errorf("%w: 参数 %s 的输入方式非法", errs.ErrInvalidParameter, key)
 		}
@@ -135,29 +137,24 @@ func validateAndSerializeOverrides(rules []domain.TaskParamOverrideRule,
 	return result, nil
 }
 
-func containsMode(modes []domain.TaskParamInputMode, target domain.TaskParamInputMode) bool {
-	return slices.Contains(modes, target)
-}
-
-func validateSelectedValues(key string, config domain.TaskParamSelectConfig, values []string) ([]string, error) {
+func validateSelectedValues(key string, config domain.TaskParamSelectConfig, values []string) error {
 	if len(values) == 0 || (!config.Multiple && len(values) != 1) {
-		return nil, fmt.Errorf("%w: 参数 %s 的选择数量非法", errs.ErrInvalidParameter, key)
+		return fmt.Errorf("%w: 参数 %s 的选择数量非法", errs.ErrInvalidParameter, key)
 	}
-	options := make(map[string]struct{}, len(config.Options))
+	// 键是否存在表示选项是否合法，值记录本次是否已选，保留两种错误提示。
+	selected := make(map[string]bool, len(config.Options))
 	for _, option := range config.Options {
-		options[option.Value] = struct{}{}
+		selected[option.Value] = false
 	}
-	seen := make(map[string]struct{}, len(values))
-	result := make([]string, 0, len(values))
 	for _, value := range values {
-		if _, ok := options[value]; !ok {
-			return nil, fmt.Errorf("%w: 参数 %s 包含未配置的选项 %s", errs.ErrInvalidParameter, key, value)
+		used, allowed := selected[value]
+		if !allowed {
+			return fmt.Errorf("%w: 参数 %s 包含未配置的选项 %s", errs.ErrInvalidParameter, key, value)
 		}
-		if _, duplicate := seen[value]; duplicate {
-			return nil, fmt.Errorf("%w: 参数 %s 包含重复选项", errs.ErrInvalidParameter, key)
+		if used {
+			return fmt.Errorf("%w: 参数 %s 包含重复选项", errs.ErrInvalidParameter, key)
 		}
-		seen[value] = struct{}{}
-		result = append(result, value)
+		selected[value] = true
 	}
-	return result, nil
+	return nil
 }

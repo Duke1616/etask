@@ -86,138 +86,150 @@ func NewProjectFileService(repo ProjectFileRepository, store blobstore.Store) Pr
 
 func (s *projectFileService) Import(ctx context.Context,
 	request ImportRequest) (domain.CodebookImportResult, error) {
-	if request.ProjectID <= 0 {
-		return domain.CodebookImportResult{}, fmt.Errorf("%w: 项目 ID 非法", errs.ErrInvalidParameter)
+	if err := s.validateImportTarget(ctx, request); err != nil {
+		return domain.CodebookImportResult{}, err
 	}
-	if len(request.Files) == 0 || len(request.Files) > importMaxFileCount {
-		return domain.CodebookImportResult{}, fmt.Errorf("%w: 导入文件数量必须在 1 到 %d 之间",
-			errs.ErrInvalidParameter, importMaxFileCount)
-	}
-	project, err := s.repo.GetProjectByID(ctx, request.ProjectID)
+	overwrite, err := validateImportFiles(request)
 	if err != nil {
 		return domain.CodebookImportResult{}, err
-	}
-	if project.Scope != domain.CodebookScopeTenant {
-		return domain.CodebookImportResult{}, fmt.Errorf("%w: 只能向租户项目导入文件", errs.ErrInvalidParameter)
-	}
-	if err = project.ValidateWritable(); err != nil {
-		return domain.CodebookImportResult{}, err
-	}
-	if err = validateCodebookWriteScope(ctx, project.Scope); err != nil {
-		return domain.CodebookImportResult{}, err
-	}
-	if request.ParentID > 0 {
-		parent, parentErr := s.repo.GetNodeByID(ctx, request.ParentID)
-		if parentErr != nil {
-			return domain.CodebookImportResult{}, parentErr
-		}
-		if !parent.IsDirectory() || parent.ProjectID != request.ProjectID {
-			return domain.CodebookImportResult{}, fmt.Errorf("%w: 导入目标不是当前项目目录", errs.ErrInvalidParameter)
-		}
-	}
-
-	totalSize := int64(0)
-	seen := make(map[string]struct{}, len(request.Files))
-	for index := range request.Files {
-		file := &request.Files[index]
-		file.Path, err = validateImportPath(file.Path)
-		if err != nil {
-			return domain.CodebookImportResult{}, err
-		}
-		key := strings.ToLower(file.Path)
-		if _, exists := seen[key]; exists {
-			return domain.CodebookImportResult{}, fmt.Errorf("%w: 导入内容包含重复路径 %s",
-				errs.ErrInvalidParameter, file.Path)
-		}
-		seen[key] = struct{}{}
-		if file.Size < 0 || file.Size > importMaxFileSize {
-			return domain.CodebookImportResult{}, fmt.Errorf("%w: 文件 %s 大小超出限制",
-				errs.ErrInvalidParameter, file.Path)
-		}
-		totalSize += file.Size
-		if totalSize > importMaxTotalSize {
-			return domain.CodebookImportResult{}, fmt.Errorf("%w: 导入文件总大小超出限制",
-				errs.ErrInvalidParameter)
-		}
-	}
-	overwriteSeen := make(map[string]struct{}, len(request.OverwritePaths))
-	for _, value := range request.OverwritePaths {
-		overwritePath, overwriteErr := validateImportPath(value)
-		if overwriteErr != nil {
-			return domain.CodebookImportResult{}, overwriteErr
-		}
-		key := strings.ToLower(overwritePath)
-		if _, exists := seen[key]; !exists {
-			return domain.CodebookImportResult{}, fmt.Errorf("%w: 覆盖路径不在上传清单中: %s",
-				errs.ErrInvalidParameter, overwritePath)
-		}
-		if _, exists := overwriteSeen[key]; exists {
-			continue
-		}
-		overwriteSeen[key] = struct{}{}
 	}
 
 	tenantID := ctxutil.GetTenantID(ctx).Int64()
 	prepared := make([]domain.CodebookImportFile, 0, len(request.Files))
-	createdObjects := make([]string, 0)
 	for _, file := range request.Files {
-		if file.Open == nil {
-			s.cleanup(ctx, createdObjects)
-			return domain.CodebookImportResult{}, fmt.Errorf("%w: 文件 %s 缺少内容", errs.ErrInvalidParameter, file.Path)
+		content, err := s.prepareImportFile(ctx, tenantID, file)
+		if err != nil {
+			s.cleanupImport(ctx, prepared)
+			return domain.CodebookImportResult{}, err
 		}
-		reader, openErr := file.Open()
-		if openErr != nil {
-			s.cleanup(ctx, createdObjects)
-			return domain.CodebookImportResult{}, fmt.Errorf("打开文件 %s 失败: %w", file.Path, openErr)
-		}
-		content, contentErr := s.prepareContent(ctx, tenantID, file, reader)
-		closeErr := reader.Close()
-		if contentErr != nil {
-			s.cleanup(ctx, createdObjects)
-			return domain.CodebookImportResult{}, contentErr
-		}
-		if closeErr != nil {
-			s.cleanup(ctx, createdObjects)
-			return domain.CodebookImportResult{}, fmt.Errorf("关闭文件 %s 失败: %w", file.Path, closeErr)
-		}
-		_, content.Overwrite = overwriteSeen[strings.ToLower(file.Path)]
+		content.Overwrite = overwrite[strings.ToLower(file.Path)]
 		prepared = append(prepared, content)
-		if content.StorageType == domain.CodebookContentBlob {
-			createdObjects = append(createdObjects, content.ObjectKey)
-		}
 	}
-
 	result, err := s.repo.Import(ctx, domain.CodebookImport{
 		ProjectID: request.ProjectID, ParentID: request.ParentID, Files: prepared,
 	})
 	if err != nil {
-		s.cleanup(ctx, createdObjects)
+		s.cleanupImport(ctx, prepared)
 		return domain.CodebookImportResult{}, err
 	}
 	return result, nil
 }
 
-func (s *projectFileService) prepareContent(ctx context.Context, tenantID int64,
-	file ImportFile, reader io.Reader) (domain.CodebookImportFile, error) {
-	if file.Size <= inlineContentMaxSize {
-		content, err := io.ReadAll(io.LimitReader(reader, file.Size+1))
+func (s *projectFileService) validateImportTarget(ctx context.Context, request ImportRequest) error {
+	if request.ProjectID <= 0 {
+		return fmt.Errorf("%w: 项目 ID 非法", errs.ErrInvalidParameter)
+	}
+	if len(request.Files) == 0 || len(request.Files) > importMaxFileCount {
+		return fmt.Errorf("%w: 导入文件数量必须在 1 到 %d 之间",
+			errs.ErrInvalidParameter, importMaxFileCount)
+	}
+	project, err := s.repo.GetProjectByID(ctx, request.ProjectID)
+	if err != nil {
+		return err
+	}
+	if project.Scope != domain.CodebookScopeTenant {
+		return fmt.Errorf("%w: 只能向租户项目导入文件", errs.ErrInvalidParameter)
+	}
+	if err = project.ValidateWritable(); err != nil {
+		return err
+	}
+	if err = validateCodebookWriteScope(ctx, project.Scope); err != nil {
+		return err
+	}
+	if request.ParentID > 0 {
+		parent, parentErr := s.repo.GetNodeByID(ctx, request.ParentID)
+		if parentErr != nil {
+			return parentErr
+		}
+		if !parent.IsDirectory() || parent.ProjectID != request.ProjectID {
+			return fmt.Errorf("%w: 导入目标不是当前项目目录", errs.ErrInvalidParameter)
+		}
+	}
+
+	return nil
+}
+
+// 在上传前校验整批文件，避免无效清单产生需要回收的对象。
+func validateImportFiles(request ImportRequest) (map[string]bool, error) {
+	totalSize := int64(0)
+	// 只有清单中的文件可以申请覆盖。默认不覆盖，重复声明同一路径不影响结果。
+	overwrite := make(map[string]bool, len(request.Files))
+	for index := range request.Files {
+		file := &request.Files[index]
+		var err error
+		file.Path, err = validateImportPath(file.Path)
 		if err != nil {
-			return domain.CodebookImportFile{}, fmt.Errorf("读取文件 %s 失败: %w", file.Path, err)
+			return nil, err
 		}
-		if int64(len(content)) != file.Size {
-			return domain.CodebookImportFile{}, fmt.Errorf("%w: 文件 %s 大小不一致", errs.ErrInvalidParameter, file.Path)
+		key := strings.ToLower(file.Path)
+		if _, exists := overwrite[key]; exists {
+			return nil, fmt.Errorf("%w: 导入内容包含重复路径 %s",
+				errs.ErrInvalidParameter, file.Path)
 		}
-		if isEditableText(content) {
-			hash := sha256.Sum256(content)
-			return domain.CodebookImportFile{
-				Path: file.Path, Code: string(content), StorageType: domain.CodebookContentInline,
-				Size: file.Size, ContentType: detectContentType(file.Path, file.ContentType, content),
-				Hash: hex.EncodeToString(hash[:]),
-			}, nil
+		overwrite[key] = false
+		if file.Size < 0 || file.Size > importMaxFileSize {
+			return nil, fmt.Errorf("%w: 文件 %s 大小超出限制",
+				errs.ErrInvalidParameter, file.Path)
 		}
+		totalSize += file.Size
+		if totalSize > importMaxTotalSize {
+			return nil, fmt.Errorf("%w: 导入文件总大小超出限制",
+				errs.ErrInvalidParameter)
+		}
+	}
+	for _, value := range request.OverwritePaths {
+		overwritePath, overwriteErr := validateImportPath(value)
+		if overwriteErr != nil {
+			return nil, overwriteErr
+		}
+		key := strings.ToLower(overwritePath)
+		if _, exists := overwrite[key]; !exists {
+			return nil, fmt.Errorf("%w: 覆盖路径不在上传清单中: %s",
+				errs.ErrInvalidParameter, overwritePath)
+		}
+		overwrite[key] = true
+	}
+
+	return overwrite, nil
+}
+
+func (s *projectFileService) prepareImportFile(ctx context.Context, tenantID int64,
+	file ImportFile) (prepared domain.CodebookImportFile, err error) {
+	if file.Open == nil {
+		return prepared, fmt.Errorf("%w: 文件 %s 缺少内容", errs.ErrInvalidParameter, file.Path)
+	}
+	reader, err := file.Open()
+	if err != nil {
+		return prepared, fmt.Errorf("打开文件 %s 失败: %w", file.Path, err)
+	}
+	// 每个文件处理完立即关闭，避免整批导入期间一直占用文件句柄。读取失败时保留原始错误。
+	defer func() {
+		if closeErr := reader.Close(); closeErr != nil && err == nil {
+			err = fmt.Errorf("关闭文件 %s 失败: %w", file.Path, closeErr)
+		}
+	}()
+
+	// 大文件直接流式上传，只有小文件需要读入内存判断能否作为可编辑文本保存。
+	if file.Size > inlineContentMaxSize {
+		return s.putBlob(ctx, tenantID, file, reader, nil)
+	}
+	// 多读一个字节才能发现声明长度小于实际长度的情况。
+	content, err := io.ReadAll(io.LimitReader(reader, file.Size+1))
+	if err != nil {
+		return prepared, fmt.Errorf("读取文件 %s 失败: %w", file.Path, err)
+	}
+	if int64(len(content)) != file.Size {
+		return prepared, fmt.Errorf("%w: 文件 %s 大小不一致", errs.ErrInvalidParameter, file.Path)
+	}
+	if !isEditableText(content) {
 		return s.putBlob(ctx, tenantID, file, bytes.NewReader(content), content)
 	}
-	return s.putBlob(ctx, tenantID, file, reader, nil)
+	hash := sha256.Sum256(content)
+	return domain.CodebookImportFile{
+		Path: file.Path, Code: string(content), StorageType: domain.CodebookContentInline,
+		Size: file.Size, ContentType: detectContentType(file.Path, file.ContentType, content),
+		Hash: hex.EncodeToString(hash[:]),
+	}, nil
 }
 
 func (s *projectFileService) putBlob(ctx context.Context, tenantID int64, file ImportFile,
@@ -236,9 +248,12 @@ func (s *projectFileService) putBlob(ctx context.Context, tenantID int64, file I
 	}, nil
 }
 
-func (s *projectFileService) cleanup(ctx context.Context, keys []string) {
-	for _, key := range keys {
-		_ = s.store.Delete(ctx, key)
+// 提交前只有外部对象已落盘，内联文本随事务一起回滚。清理失败不能掩盖原始导入错误。
+func (s *projectFileService) cleanupImport(ctx context.Context, files []domain.CodebookImportFile) {
+	for _, file := range files {
+		if file.StorageType == domain.CodebookContentBlob {
+			_ = s.store.Delete(ctx, file.ObjectKey)
+		}
 	}
 }
 

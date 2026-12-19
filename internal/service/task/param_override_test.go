@@ -86,7 +86,7 @@ func TestValidateOverrideRule(t *testing.T) {
 	})
 
 	t.Run("single select requires exactly one value", func(t *testing.T) {
-		_, err := validateSelectedValues("tags", domain.TaskParamSelectConfig{
+		err := validateSelectedValues("tags", domain.TaskParamSelectConfig{
 			Options: []domain.TaskParamOption{
 				{Label: "Start", Value: "start"}, {Label: "Stop", Value: "stop"},
 			},

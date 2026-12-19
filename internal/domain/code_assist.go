@@ -194,6 +194,7 @@ func (s *AIChangeSet) Prepare() error {
 	if s.Status == "" {
 		s.Status = AIChangeSetStatusDraft
 	}
+	// 改名后，同一节点可能对应两个不同路径。路径和节点都要判重，新增文件尚无节点 ID。
 	seen := make(map[string]struct{}, len(s.Items))
 	touchedNodes := make(map[int64]struct{}, len(s.Items))
 	for index := range s.Items {
@@ -209,29 +210,8 @@ func (s *AIChangeSet) Prepare() error {
 			return fmt.Errorf("AI change set contains duplicate path: %s", item.Path)
 		}
 		seen[key] = struct{}{}
-		switch item.Operation {
-		case AIChangeOperationCreate:
-			if strings.TrimSpace(item.Code) == "" || item.NodeID != 0 ||
-				item.BaseVersionID != 0 || item.BaseHash != "" {
-				return fmt.Errorf("AI create item contains an existing file context: %s", item.Path)
-			}
-		case AIChangeOperationUpdate:
-			if strings.TrimSpace(item.Code) == "" || item.NodeID <= 0 ||
-				item.BaseVersionID <= 0 || item.BaseHash == "" {
-				return fmt.Errorf("AI update item is missing its base version: %s", item.Path)
-			}
-		case AIChangeOperationRename:
-			if item.SourcePath == "" || strings.EqualFold(item.SourcePath, item.Path) ||
-				item.Code != "" || item.NodeID <= 0 || item.BaseVersionID <= 0 || item.BaseHash == "" {
-				return fmt.Errorf("AI rename item is missing its source or base version: %s", item.Path)
-			}
-		case AIChangeOperationDelete:
-			if item.SourcePath != "" || item.Code != "" || item.NodeID <= 0 ||
-				item.BaseVersionID <= 0 || item.BaseHash == "" {
-				return fmt.Errorf("AI delete item is missing its base version: %s", item.Path)
-			}
-		default:
-			return fmt.Errorf("unsupported AI change operation: %s", item.Operation)
+		if err := item.validateOperation(); err != nil {
+			return err
 		}
 		if item.NodeID > 0 {
 			if _, exists := touchedNodes[item.NodeID]; exists {
@@ -239,6 +219,33 @@ func (s *AIChangeSet) Prepare() error {
 			}
 			touchedNodes[item.NodeID] = struct{}{}
 		}
+	}
+	return nil
+}
+
+func (item *AIChangeItem) validateOperation() error {
+	hasBase := item.NodeID > 0 && item.BaseVersionID > 0 && item.BaseHash != ""
+	switch item.Operation {
+	case AIChangeOperationCreate:
+		if strings.TrimSpace(item.Code) == "" || item.NodeID != 0 ||
+			item.BaseVersionID != 0 || item.BaseHash != "" {
+			return fmt.Errorf("AI create item contains an existing file context: %s", item.Path)
+		}
+	case AIChangeOperationUpdate:
+		if strings.TrimSpace(item.Code) == "" || !hasBase {
+			return fmt.Errorf("AI update item is missing its base version: %s", item.Path)
+		}
+	case AIChangeOperationRename:
+		if item.SourcePath == "" || strings.EqualFold(item.SourcePath, item.Path) ||
+			item.Code != "" || !hasBase {
+			return fmt.Errorf("AI rename item is missing its source or base version: %s", item.Path)
+		}
+	case AIChangeOperationDelete:
+		if item.SourcePath != "" || item.Code != "" || !hasBase {
+			return fmt.Errorf("AI delete item is missing its base version: %s", item.Path)
+		}
+	default:
+		return fmt.Errorf("unsupported AI change operation: %s", item.Operation)
 	}
 	return nil
 }
